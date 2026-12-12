@@ -8,7 +8,9 @@ public enum UpgradeCategory
     Carts,
     Currency,
     UFO,
-    Magnets
+    Magnets,
+    Vaporising,
+    Soul
 }
 
 public enum UpgradeEffectType
@@ -24,7 +26,13 @@ public enum UpgradeEffectType
     CartCannon,
     MagnetRange,
     MagnetPullSpeed,
-    Placeholder
+    Placeholder,
+    Vacuum,
+    MagnetPullMode,
+    VaporisingRadius,
+    VaporisingSpeed,
+    SoulMastery,
+    BlasterUnlock
 }
 
 public enum UpgradeDirection
@@ -49,6 +57,11 @@ public class UpgradeNodeDefinition
     public int startingLevel;
     public int maxLevel = 1;
     public int[] levelCosts;
+    public int[] requiredCompressionLevels;
+    public bool useFixedCosts;
+
+    /// <summary>Returns the logarithmically scaled starting price used for upgrade-node sizing and spacing.</summary>
+    public float PriceLayoutScale => Mathf.Log(levelCosts[0] + 1f, 2f);
 }
 
 [CreateAssetMenu(fileName = "UpgradeTree", menuName = "Game/Upgrade Tree")]

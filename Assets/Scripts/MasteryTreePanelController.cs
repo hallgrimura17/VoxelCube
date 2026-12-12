@@ -23,16 +23,20 @@ public sealed class MasteryTreePanelController : MonoBehaviour, IPointerClickHan
     private void Awake()
     {
         Instance = this;
+        panel = transform.Find("MasteryTreePanel").gameObject;
+        panel.SetActive(true);
     }
 
     private void Start()
     {
-        panel = transform.Find("MasteryTreePanel").gameObject;
+        var masteryToggleButton = transform.Find("MasteryToggleButton").GetComponent<Button>();
+        masteryToggleButton.gameObject.SetActive(true);
+        masteryToggleButton.interactable = true;
         var frame = panel.transform.Find("Frame");
         frameTransform = frame.GetComponent<RectTransform>();
         panel.GetComponent<Image>().raycastTarget = true;
         pointsText = frame.Find("PointsText").GetComponent<TMP_Text>();
-        transform.Find("MasteryToggleButton").GetComponent<Button>().onClick.AddListener(TogglePanel);
+        masteryToggleButton.onClick.AddListener(TogglePanel);
         frame.Find("CloseButton").GetComponent<Button>().onClick.AddListener(ClosePanel);
         creaturePaths = new[] { CreatePath("Cart", "CartCard"), CreatePath("UFO", "UFOCard") };
         for (var pathIndex = 0; pathIndex < creaturePaths.Length; pathIndex++)
@@ -45,17 +49,36 @@ public sealed class MasteryTreePanelController : MonoBehaviour, IPointerClickHan
         Refresh();
     }
 
-    /// <summary>Toggles the mastery panel and blocks gameplay input while it is open.</summary>
-    public void TogglePanel() => SetPanelOpen(!panel.activeSelf);
-
-    /// <summary>Closes the mastery tree when a click lands outside its content frame.</summary>
-    public void OnPointerClick(PointerEventData eventData)
+    /// <summary>Keeps the mastery navigation button active and interactable regardless of unlock state.</summary>
+    public void RefreshMasteryAccess(bool unlocked)
     {
-        if (panel.activeSelf && !RectTransformUtility.RectangleContainsScreenPoint(frameTransform, eventData.position, eventData.pressEventCamera)) ClosePanel();
+        var toggleButton = transform.Find("MasteryToggleButton");
+        toggleButton.gameObject.SetActive(true);
+        toggleButton.GetComponent<Button>().interactable = true;
     }
 
-    /// <summary>Closes the mastery panel and restores gameplay input.</summary>
-    public void ClosePanel() => SetPanelOpen(false);
+    /// <summary>Navigates the camera to the skill tree.</summary>
+    public void TogglePanel() => FocusSkillTree();
+
+    /// <summary>Navigates to the upgrade tree when a click lands outside the mastery content frame.</summary>
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (!RectTransformUtility.RectangleContainsScreenPoint(frameTransform, eventData.position, eventData.pressEventCamera)) ClosePanel();
+    }
+
+    /// <summary>Navigates to the upgrade tree without deactivating the mastery panel.</summary>
+    public void ClosePanel() => FocusUpgradeTree();
+
+    /// <summary>Refreshes mastery points and focuses the skill tree.</summary>
+    public void FocusSkillTree()
+    {
+        panel.SetActive(true);
+        Refresh();
+        ProgressionViewController.Instance.FocusSkillTree();
+    }
+
+    /// <summary>Focuses the upgrade tree without deactivating the mastery panel.</summary>
+    public void FocusUpgradeTree() => ProgressionViewController.Instance.FocusUpgradeTree();
 
     /// <summary>Refreshes available points and each creature's four-level path.</summary>
     public void Refresh()
@@ -95,12 +118,6 @@ public sealed class MasteryTreePanelController : MonoBehaviour, IPointerClickHan
         Refresh();
     }
 
-    private void SetPanelOpen(bool isOpen)
-    {
-        panel.SetActive(isOpen);
-        UIController.Instance.SetPanelOpen(panel, isOpen);
-        if (isOpen) Refresh();
-    }
 
     private static string GetRankTitle(string creatureId, int level)
     {

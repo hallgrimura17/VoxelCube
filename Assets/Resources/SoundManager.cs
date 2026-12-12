@@ -99,7 +99,7 @@ namespace Assets.Resources
             PlaySoundClip(name, audios, pitchOverride);
         }
 
-        public void PlaySoundClip(string name, AudioSource audios = null, float pitchOverride = 0)
+        public void PlaySoundClip(string name, AudioSource audios = null, float pitchOverride = 0, float volumeOverride = -1f)
         {
             if(audios == null)
             {
@@ -113,7 +113,7 @@ namespace Assets.Resources
             var pitch = (pitchOverride > 0 ? pitchOverride :  soundClip.PitchData.Pitch) * (1 + UnityEngine.Random.value * soundClip.PitchData.PitchDeviation - soundClip.PitchData.PitchDeviation * 0.5f);
             audios.pitch = pitch;
             audios.priority = soundClip.Priority;
-            audios.volume = soundClip.Volume;
+            audios.volume = volumeOverride >= 0f ? volumeOverride : soundClip.Volume;
             var clip = SoundBytes.Count == 1 ? soundClip.clips.First() : soundClip.clips.UnseededRandomElement();
             audios.clip = clip;
             audios.Play();

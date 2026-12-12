@@ -15,7 +15,7 @@ public class UpgradeTooltip : MonoBehaviour
     [SerializeField] private Vector2 pointerOffset = new (24f, 0f);
     private RectTransform tooltipShadowTransform;
     private Vector2 shadowOffset;
-    private int displayedPrice;
+    private double displayedPrice;
     private bool isVisible;
     private const float CanvasEdgePadding = 16f;
     private const float NodeTooltipGap = 18f;
@@ -32,7 +32,7 @@ public class UpgradeTooltip : MonoBehaviour
     }
 
     /// <summary>Shows upgrade details and positions the shared tooltip beside the pointer.</summary>
-    public void Show(string title, string description, int price, Vector2 screenPosition)
+    public void Show(string title, string description, double price, Vector2 screenPosition)
     {
         titleText.text = title;
         descriptionText.text = description;
@@ -67,7 +67,7 @@ public class UpgradeTooltip : MonoBehaviour
 
     void RefreshPriceText()
     {
-        priceText.text = $"COST  ${displayedPrice:N0}  /  OWNED ${GameController.instance.currency:N0}";
+        priceText.text = $"COST  {(displayedPrice == 0d ? "FREE" : $"${LargeNumberFormatter.Format(displayedPrice)}")}  /  OWNED ${LargeNumberFormatter.Format(GameController.instance.currency)}";
     }
 
     /// <summary>Hides the shared upgrade tooltip.</summary>

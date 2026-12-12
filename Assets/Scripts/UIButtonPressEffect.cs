@@ -1,32 +1,67 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Serialization;
+using UnityEngine.UI;
 
-/// <summary>Offsets a button's visual background while its pointer is pressed.</summary>
+/// <summary>Offsets a button's visual target while pressed and repeats its click while held.</summary>
 public class UIButtonPressEffect : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
 {
     [SerializeField] private RectTransform pressTarget;
-    [SerializeField] private float pressedOffset = 8f;
-    private Vector2 restingPosition;
+    [FormerlySerializedAs("pressedOffset"), SerializeField] private float pressTravelDistance = 8f;
+    [SerializeField] private Vector3 pressTravelAxis = new Vector3(0f, -1f, 0f);
+    [SerializeField] private bool repeatOnHold = true;
+    [SerializeField] private float initialRepeatDelay = 0.45f;
+    [SerializeField] private float repeatInterval = 0.32f;
+
+    private Button button;
+    private Vector3 restingPosition;
+    private bool pointerHeld;
+    private bool repeatedDuringHold;
+    private float repeatTimeRemaining;
 
     void Awake()
     {
-        restingPosition = pressTarget.anchoredPosition;
+        button = GetComponent<Button>();
+        restingPosition = pressTarget.localPosition;
     }
 
-    /// <summary>Moves the button background down while pressed.</summary>
+    void Update()
+    {
+        if (!pointerHeld || !repeatOnHold) return;
+        if (!button.interactable)
+        {
+            pointerHeld = false;
+            return;
+        }
+        repeatTimeRemaining -= Time.unscaledDeltaTime;
+        while (repeatTimeRemaining <= 0f && button.interactable)
+        {
+            button.onClick.Invoke();
+            repeatedDuringHold = true;
+            repeatTimeRemaining += repeatInterval;
+        }
+    }
+
+    /// <summary>Moves the press target and starts hold repetition.</summary>
     public void OnPointerDown(PointerEventData eventData)
     {
-        pressTarget.anchoredPosition = restingPosition + Vector2.down * pressedOffset;
+        pressTarget.localPosition = restingPosition + pressTravelAxis.normalized * pressTravelDistance;
+        pointerHeld = button.interactable;
+        repeatedDuringHold = false;
+        repeatTimeRemaining = initialRepeatDelay;
     }
 
-    /// <summary>Restores the button background after release.</summary>
+    /// <summary>Restores the press target and suppresses a duplicate release click after repetition.</summary>
     public void OnPointerUp(PointerEventData eventData)
     {
-        pressTarget.anchoredPosition = restingPosition;
+        pointerHeld = false;
+        pressTarget.localPosition = restingPosition;
+        if (repeatedDuringHold && eventData.pointerPress == gameObject) eventData.eligibleForClick = false;
     }
 
     void OnDisable()
     {
-        pressTarget.anchoredPosition = restingPosition;
+        pointerHeld = false;
+        pressTarget.localPosition = restingPosition;
     }
 }

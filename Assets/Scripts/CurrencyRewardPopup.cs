@@ -22,7 +22,7 @@ public sealed class CurrencyRewardPopup : MonoBehaviour
         public TextMeshProUGUI Text;
         public Vector2 StartPosition;
         public float Elapsed;
-        public int Amount;
+        public double Amount;
     }
 
     public static CurrencyRewardPopup Instance { get; private set; }
@@ -81,7 +81,7 @@ public sealed class CurrencyRewardPopup : MonoBehaviour
     }
 
     /// <summary>Shows the currency gained at the supplied resource world position.</summary>
-    public void Show(int amount, Vector3 worldPosition)
+    public void Show(double amount, Vector3 worldPosition)
     {
         var screenPosition = mainCamera.WorldToScreenPoint(worldPosition);
         var eventCamera = popupCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : popupCanvas.worldCamera;
@@ -94,7 +94,7 @@ public sealed class CurrencyRewardPopup : MonoBehaviour
             break;
         }
         if (popup == null) popup = CreatePopup();
-        popup.Text.text = $"+${amount:N0}";
+        popup.Text.text = $"+${LargeNumberFormatter.Format(amount)}";
         popup.Text.color = RewardColor;
         popup.Amount = amount;
         popup.StartPosition = canvasPosition;

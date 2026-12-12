@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>Owns shared UI references and exposes UI operations to gameplay systems.</summary>
@@ -14,13 +15,33 @@ public class UIController : MonoBehaviour
     public static UIController Instance { get; private set; }
     [SerializeField] private TMP_Text currencyText;
     [SerializeField] private TMP_Text soulCoreCountText;
+    [SerializeField] private Button soulCorePurchaseButton;
+    [SerializeField] private TMP_Text soulCorePurchaseText;
     [SerializeField] private SoulCoreCreatureUIReferences[] soulCoreCreatures;
     [SerializeField] private Image spawnModeIcon;
+    private double soulCorePurchasePrice;
     private readonly HashSet<GameObject> openPanels = new();
     private Vector3 currencyCounterBaseScale;
     private float currencyPulseTime;
 
-    public bool IsGameplayInputBlocked => openPanels.Count > 0 || EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+    public bool IsGameplayInputBlocked
+    {
+        get
+        {
+            if (openPanels.Count > 0) return true;
+            var eventSystem = EventSystem.current;
+            if (eventSystem == null) return false;
+            var pointerData = new PointerEventData(eventSystem) { position = Mouse.current.position.ReadValue() };
+            var raycastResults = new List<RaycastResult>();
+            eventSystem.RaycastAll(pointerData, raycastResults);
+            foreach (var result in raycastResults)
+            {
+                var canvas = result.gameObject.GetComponentInParent<Canvas>();
+                if (canvas == null || canvas.renderMode != RenderMode.WorldSpace) return true;
+            }
+            return false;
+        }
+    }
     public bool SpawnFromCamera { get; private set; } = true;
 
     private void Awake()
@@ -28,6 +49,7 @@ public class UIController : MonoBehaviour
         Instance = this;
         currencyCounterBaseScale = currencyText.rectTransform.localScale;
         currencyText.color = CurrencyColor;
+        soulCorePurchaseButton.gameObject.SetActive(false);
         foreach (var creatureUI in soulCoreCreatures)
         {
             creatureUI.summonButton.interactable = false;
@@ -63,17 +85,27 @@ public class UIController : MonoBehaviour
         else openPanels.Remove(panel);
     }
 
-    /// <summary>Displays the current currency and refreshes currency-dependent UI.</summary>
-    public void RefreshCurrency(int currency)
+    /// <summary>Closes every registered panel and reports whether any were open.</summary>
+    public bool CloseOpenPanels()
     {
-        currencyText.text = $"${currency:N0}";
+        if (openPanels.Count == 0) return false;
+        GetComponent<UpgradeTreePanelController>().ClosePanel();
+        GetComponent<MasteryTreePanelController>().ClosePanel();
+        return true;
+    }
+
+    /// <summary>Displays the current currency and refreshes currency-dependent UI.</summary>
+    public void RefreshCurrency(double currency)
+    {
+        currencyText.text = $"${LargeNumberFormatter.Format(currency)}";
         currencyText.color = CurrencyColor;
+        if (soulCorePurchaseButton.gameObject.activeSelf) soulCorePurchaseButton.interactable = currency >= soulCorePurchasePrice;
         UpgradeTreeController.Instance.RefreshNodes();
         UpgradeTooltip.Instance.RefreshCurrency();
     }
 
-    /// <summary>Refreshes the prestige controls after the selected prestige changes.</summary>
-    public void RefreshPrestigeControls()
+    /// <summary>Refreshes the compression controls after the level changes.</summary>
+    public void RefreshCompressionControls()
     {
         PrestigeControls.Instance.Refresh();
     }
@@ -93,10 +125,33 @@ public class UIController : MonoBehaviour
         creatureUI.abilityButton.onClick.AddListener(() => activateAbility());
     }
 
+    /// <summary>Shows or hides soul-core controls and the mastery panel toggle with Soul Mastery access.</summary>
+    public void RefreshSoulMasteryVisibility(bool unlocked)
+    {
+        transform.Find("PlayerHUD").gameObject.SetActive(unlocked);
+        if (MasteryTreePanelController.Instance != null) MasteryTreePanelController.Instance.RefreshMasteryAccess(unlocked);
+    }
+
+    /// <summary>Connects the soul-core purchase button to the purchase action.</summary>
+    public void BindSoulCorePurchase(Action purchase)
+    {
+        soulCorePurchaseButton.onClick.AddListener(() => purchase());
+    }
+
+    /// <summary>Shows the next soul-core purchase and updates its current price and affordability.</summary>
+    public void RefreshSoulCorePurchase(bool unlocked, double price)
+    {
+        soulCorePurchasePrice = price;
+        soulCorePurchaseButton.gameObject.SetActive(unlocked);
+        if (!unlocked) return;
+        soulCorePurchaseText.text = $"BUY SOUL CORE\n${LargeNumberFormatter.Format(price)}";
+        soulCorePurchaseButton.interactable = GameController.instance.currency >= price;
+    }
+
     /// <summary>Refreshes the shared soul-core balance label.</summary>
     public void RefreshSoulCoreCount(int soulCores)
     {
-        soulCoreCountText.text = $"{soulCores}";
+        soulCoreCountText.text = $"{soulCores:N0}";
     }
 
     /// <summary>Refreshes one creature's count, cost, and summon/unsummon/ability controls.</summary>

@@ -14,6 +14,9 @@ public sealed class VaporisingBeamTool : PlayerTool
     private const float BeamActiveVolume = 1f;
     private const float BeamVolumeTransitionSpeed = 8f;
     private const float MinimumVaporisingEffectScale = 0.25f;
+    private const float VoxelMiningInterval = 0.25f;
+    private const float VoxelMiningDamagePerSecond = 8f;
+    private const float VoxelMiningRange = 2f;
     [SerializeField] private float minimumBeamPitch = 1f;
     [SerializeField] private float maximumBeamPitch = 1.75f;
     [SerializeField] private bool useAverageHeatForBeamPitch;
@@ -26,6 +29,7 @@ public sealed class VaporisingBeamTool : PlayerTool
     [SerializeField] private LayerMask cameraCollisionLayers = (1 << GroundLayerIndex) | (1 << VoxelLayerIndex);
     private Camera mainCamera;
     private EntityManager entityManager;
+    private World entityWorld;
     private EntityQuery physicsWorldQuery;
     private bool physicsWorldQueryCreated;
     private CubeResourceVaporisingSystem vaporisingSystem;
@@ -33,15 +37,35 @@ public sealed class VaporisingBeamTool : PlayerTool
     private AudioSource beamAudioSource;
     private ParticleSystem vaporisingEffect;
     [SerializeField] private UnityEngine.Material beamMaterial;
+    private float startingVaporisingRadius;
+    private float nextVoxelMiningTime;
 
     public override string DisplayName => "Vaporising Beam";
     public override int HotbarOrder => 1;
     public override bool IsUnlocked => true;
 
+    private void Awake()
+    {
+        startingVaporisingRadius = vaporisingRadius;
+    }
+
+    /// <summary>Increases the resource vaporisation radius by the purchased amount.</summary>
+    public void ApplyRadiusUpgrade(float amount)
+    {
+        vaporisingRadius += amount;
+    }
+
+    /// <summary>Restores the authored vaporisation radius when upgrades are reset.</summary>
+    public void ResetUpgradeEffects()
+    {
+        vaporisingRadius = startingVaporisingRadius;
+    }
+
     private void Start()
     {
         mainCamera = Camera.main;
-        entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
+        entityWorld = World.DefaultGameObjectInjectionWorld;
+        entityManager = entityWorld.EntityManager;
         physicsWorldQuery = entityManager.CreateEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
         physicsWorldQueryCreated = true;
         vaporisingSystem = World.DefaultGameObjectInjectionWorld.GetExistingSystemManaged<CubeResourceVaporisingSystem>();
@@ -71,8 +95,21 @@ public sealed class VaporisingBeamTool : PlayerTool
 
         var ray = mainCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
         var resourceHit = TryGetResourceHit(ray, out var hitPoint);
-        if (!resourceHit) hitPoint = UnityEngine.Physics.Raycast(ray, out var hit, MaxRaycastDistance, cameraCollisionLayers, QueryTriggerInteraction.Ignore) ? hit.point : ray.GetPoint(MaxRaycastDistance);
-        CubeResourceEntityFactory.SetVaporisingTarget(true, hitPoint, vaporisingRadius, baseHeatDuration, additionalHeatDurationPerTier, EmissionIntensity, heatDecayDuration);
+        if (!resourceHit)
+        {
+            if (UnityEngine.Physics.Raycast(ray, out var surfaceHit, MaxRaycastDistance, cameraCollisionLayers, QueryTriggerInteraction.Ignore))
+            {
+                hitPoint = surfaceHit.point;
+                if (surfaceHit.collider.gameObject.layer == VoxelLayerIndex && Time.time >= nextVoxelMiningTime)
+                {
+                    VoxelModifier.MineChunksAtPoint(surfaceHit.point, surfaceHit.normal, VoxelMiningRange, VoxelMiningDamagePerSecond * VoxelMiningInterval * GameController.instance.miningDamageMultiplier);
+                    nextVoxelMiningTime = Time.time + VoxelMiningInterval;
+                }
+            }
+            else hitPoint = ray.GetPoint(MaxRaycastDistance);
+        }
+        var vaporisingMultiplier = GameController.instance.Stats.GetMultiplier(PlayerStat.VaporisingSpeed);
+        CubeResourceEntityFactory.SetVaporisingTarget(true, hitPoint, vaporisingRadius, baseHeatDuration / vaporisingMultiplier, additionalHeatDurationPerTier / vaporisingMultiplier, EmissionIntensity, heatDecayDuration);
 
         beamLine.SetPosition(0, mainCamera.transform.position - mainCamera.transform.up * CameraOriginVerticalOffset);
         beamLine.SetPosition(1, hitPoint);
@@ -135,7 +172,8 @@ public sealed class VaporisingBeamTool : PlayerTool
 
     private void ClearTarget()
     {
-        CubeResourceEntityFactory.SetVaporisingTarget(false, Vector3.zero, vaporisingRadius, baseHeatDuration, additionalHeatDurationPerTier, EmissionIntensity, heatDecayDuration);
+        var vaporisingMultiplier = GameController.instance.Stats.GetMultiplier(PlayerStat.VaporisingSpeed);
+        CubeResourceEntityFactory.SetVaporisingTarget(false, Vector3.zero, vaporisingRadius, baseHeatDuration / vaporisingMultiplier, additionalHeatDurationPerTier / vaporisingMultiplier, EmissionIntensity, heatDecayDuration);
         beamLine.enabled = false;
         if (vaporisingEffect.isPlaying) vaporisingEffect.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
@@ -154,6 +192,6 @@ public sealed class VaporisingBeamTool : PlayerTool
 
     private void OnDestroy()
     {
-        if (physicsWorldQueryCreated) physicsWorldQuery.Dispose();
+        if (physicsWorldQueryCreated && entityWorld != null && entityWorld.IsCreated) physicsWorldQuery.Dispose();
     }
 }

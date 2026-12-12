@@ -30,7 +30,7 @@ public class UpgradeTreeController : MonoBehaviour
     {
         UpgradeController.Instance.Initialize(treeDefinition);
         foreach (var definition in treeDefinition.nodes) definitionsById.Add(definition.nodeId, definition);
-        mapContent = GetComponentInChildren<UpgradeMapPan>(true).MapContent;
+        mapContent = FindAnyObjectByType<UpgradeMapPan>().MapContent;
         foreach (var definition in treeDefinition.nodes)
         {
             var nodeObject = Instantiate(nodePrefab, mapContent, false);
@@ -50,12 +50,13 @@ public class UpgradeTreeController : MonoBehaviour
         var definition = definitionsById[nodeId];
         var level = UpgradeController.Instance.GetLevel(nodeId);
         if (level >= definition.maxLevel) return false;
+        if (nodeId == "soul_mastery" && MasterySystem.Instance.SkillPoints < 1) return false;
         foreach (var prerequisiteId in definition.prerequisiteNodeIds)
         {
             var prerequisite = definitionsById[prerequisiteId];
             if (UpgradeController.Instance.GetLevel(prerequisiteId) < prerequisite.maxLevel) return false;
         }
-        return GameController.instance.currency >= definition.levelCosts[level];
+        return GameController.instance.currency >= UpgradeController.Instance.GetCost(nodeId, level);
     }
 
     /// <summary>Attempts one level purchase, deducting its defined resource and applying its configured effect.</summary>
@@ -64,7 +65,7 @@ public class UpgradeTreeController : MonoBehaviour
         if (!CanPurchase(nodeId)) return;
         var definition = definitionsById[nodeId];
         var level = UpgradeController.Instance.GetLevel(nodeId);
-        if (!GameController.instance.TrySpendCurrency(definition.levelCosts[level])) return;
+        if (!GameController.instance.TrySpendCurrency(UpgradeController.Instance.GetCost(nodeId, level))) return;
         UpgradeController.Instance.ApplyPurchasedLevel(nodeId);
         RefreshNodes();
     }
@@ -80,7 +81,12 @@ public class UpgradeTreeController : MonoBehaviour
     /// <summary>Refreshes node colors and tooltip data from current session progress.</summary>
     public void RefreshNodes()
     {
-        foreach (var view in viewsById.Values) view.RefreshVisual();
+        foreach (var view in viewsById.Values)
+        {
+            var shouldShow = view.NodeId != "soul_mastery" || MasterySystem.Instance.SkillPoints > 0;
+            view.gameObject.SetActive(shouldShow);
+            if (shouldShow) view.RefreshVisual();
+        }
     }
 
     void CreateParentLinks()
@@ -193,7 +199,7 @@ public class UpgradeTreeController : MonoBehaviour
         var laneOffset = (siblingIndex - (siblingCount - 1) * 0.5f) * SiblingLaneSpacing;
         var parentRadius = viewsById[parentId].GetLayoutRadius();
         var nodeRadius = viewsById[definition.nodeId].GetLayoutRadius();
-        var branchDistance = parentRadius + nodeRadius + BaseBranchSpacing + startingPrice * PriceSpacing;
+        var branchDistance = parentRadius + nodeRadius + BaseBranchSpacing + definition.PriceLayoutScale * PriceSpacing;
         var position = parentPosition + direction * branchDistance + perpendicular * laneOffset;
         while (HasNodeCollision(position, definition.nodeId))
         {

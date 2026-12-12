@@ -6,6 +6,7 @@ using UnityEngine;
 public class SoulCoreSystem : MonoBehaviour
 {
     private const int StartingSoulCores = 0;
+    private const double FirstSoulCorePurchaseCost = 100d;
 
     private const float DefaultAbilityCooldown = 600f;
     private const string SoulCoreSaveKey = "VoxelCube.SoulCores.v2";
@@ -13,6 +14,7 @@ public class SoulCoreSystem : MonoBehaviour
     private const string UfoCountSaveKey = "VoxelCube.UFOs.v2";
     private const string PreviousUfoCountSaveKey = "VoxelCube.UFOs";
     private const string CreatureCountSaveKeyPrefix = "VoxelCube.SoulCoreCreatureCount.";
+    private const string SoulCorePurchasesSaveKey = "VoxelCube.SoulCorePurchases.v1";
 
     [Serializable]
     private sealed class CreatureDefinition
@@ -31,13 +33,16 @@ public class SoulCoreSystem : MonoBehaviour
     private readonly Dictionary<string, int> creatureCounts = new();
     private readonly Dictionary<string, float> abilityCooldowns = new();
     [SerializeField] private int soulCores = StartingSoulCores;
+    private int soulCoresPurchased;
 
     public static SoulCoreSystem Instance { get; private set; }
+    public double NextSoulCoreCost => FirstSoulCorePurchaseCost * (1d + soulCoresPurchased * (soulCoresPurchased + 1d) / 2d);
 
     private void Awake()
     {
         Instance = this;
         soulCores = PlayerPrefs.HasKey(SoulCoreSaveKey) ? PlayerPrefs.GetInt(SoulCoreSaveKey) : Mathf.Max(0, PlayerPrefs.GetInt(PreviousSoulCoreSaveKey, 1) - 1);
+        soulCoresPurchased = PlayerPrefs.GetInt(SoulCorePurchasesSaveKey, 0);
     }
 
     /// <summary>Restores creature summons and connects each configured creature card.</summary>
@@ -51,6 +56,7 @@ public class SoulCoreSystem : MonoBehaviour
             UIController.Instance.BindSoulCoreCreature(definition.creatureId, () => SummonCreature(definition), () => UnsummonCreature(definition), () => ActivateCreatureAbility(definition));
             RestoreCreatureCount(definition);
         }
+        UIController.Instance.BindSoulCorePurchase(() => TryPurchaseSoulCore());
         SaveSoulCores();
         RefreshDisplay();
     }
@@ -80,6 +86,18 @@ public class SoulCoreSystem : MonoBehaviour
         soulCores += amount;
         SaveSoulCores();
         RefreshDisplay();
+    }
+
+    /// <summary>Purchases one soul core for the next escalating money cost.</summary>
+    public bool TryPurchaseSoulCore()
+    {
+        var price = NextSoulCoreCost;
+        if (!MasterySystem.Instance.SoulMasteryUnlocked || !GameController.instance.TrySpendCurrency(price)) return false;
+        soulCores++;
+        soulCoresPurchased++;
+        SaveSoulCores();
+        RefreshDisplay();
+        return true;
     }
 
     private void SummonCreature(CreatureDefinition definition)
@@ -173,9 +191,22 @@ public class SoulCoreSystem : MonoBehaviour
         return MasterySystem.Instance.GetLevel(definition.creatureId) >= 2;
     }
 
+    /// <summary>Deletes saved soul-core balances, purchases, and creature summon counts.</summary>
+    public static void ClearSavedProgress()
+    {
+        PlayerPrefs.DeleteKey(SoulCoreSaveKey);
+        PlayerPrefs.DeleteKey(PreviousSoulCoreSaveKey);
+        PlayerPrefs.DeleteKey(SoulCorePurchasesSaveKey);
+        PlayerPrefs.DeleteKey(UfoCountSaveKey);
+        PlayerPrefs.DeleteKey(PreviousUfoCountSaveKey);
+        if (Instance == null) return;
+        for (var index = 0; index < Instance.creatures.Length; index++) PlayerPrefs.DeleteKey(CreatureCountSaveKeyPrefix + Instance.creatures[index].creatureId);
+    }
+
     private void SaveSoulCores()
     {
         PlayerPrefs.SetInt(SoulCoreSaveKey, soulCores);
+        PlayerPrefs.SetInt(SoulCorePurchasesSaveKey, soulCoresPurchased);
         for (var index = 0; index < creatures.Length; index++)
         {
             var definition = creatures[index];
@@ -186,7 +217,10 @@ public class SoulCoreSystem : MonoBehaviour
 
     private void RefreshDisplay()
     {
+        var soulMasteryUnlocked = MasterySystem.Instance.SoulMasteryUnlocked;
+        UIController.Instance.RefreshSoulMasteryVisibility(soulMasteryUnlocked);
         UIController.Instance.RefreshSoulCoreCount(soulCores);
+        UIController.Instance.RefreshSoulCorePurchase(soulMasteryUnlocked, NextSoulCoreCost);
         for (var index = 0; index < creatures.Length; index++) RefreshCreatureDisplay(creatures[index]);
     }
 

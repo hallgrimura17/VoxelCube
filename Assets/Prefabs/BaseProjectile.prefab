@@ -48,7 +48,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   CurrentSpeed: 100
   BaseSpeed: 100
-  Damage: 100
+  Damage: 10
   Force: 1
   PowerMultiplier: 1
   ps: {fileID: 460279489442360873}

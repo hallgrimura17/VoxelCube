@@ -129,7 +129,6 @@ public class UpgradeNodeController : MonoBehaviour, IPointerEnterHandler, IPoint
         definition = nodeDefinition;
         currentLevel = level;
         nodeId = definition.nodeId;
-        nodeTransform.sizeDelta = Vector2.one * GetMaximumSize(definition);
         UpdateCurrentSize();
         RefreshVisual();
     }
@@ -143,7 +142,7 @@ public class UpgradeNodeController : MonoBehaviour, IPointerEnterHandler, IPoint
         var isMaxed = currentLevel >= definition.maxLevel;
         var tierColor = GetTierColor(GetSizeTier(definition.maxLevel));
         nodeImage.color = isMaxed ? Color.Lerp(tierColor, Color.white, PurchasedTint) : canPurchase ? tierColor : LockedUiColor;
-        priceLabel.text = isMaxed ? "MAX" : $"${definition.levelCosts[currentLevel]:N0}";
+        priceLabel.text = isMaxed ? "MAX" : definition.levelCosts[currentLevel] == 0 ? "FREE" : $"${LargeNumberFormatter.Format(UpgradeController.Instance.GetCost(nodeId, currentLevel))}";
         priceLabel.color = isMaxed ? Color.yellow : canPurchase ? basePriceColor : LockedUiColor;
         levelProgressFill.color = tierColor;
         levelProgressFill.fillAmount = currentLevel / (float)definition.maxLevel;
@@ -172,26 +171,20 @@ public class UpgradeNodeController : MonoBehaviour, IPointerEnterHandler, IPoint
 
     void ShowTooltip()
     {
-        var price = currentLevel < definition.maxLevel ? definition.levelCosts[currentLevel] : 0;
-        UpgradeTooltip.Instance.Show(definition.title, $"{definition.description}\nLEVEL {currentLevel}/{definition.maxLevel}", price, pointerPosition);
+        var price = currentLevel < definition.maxLevel ? UpgradeController.Instance.GetCost(nodeId, currentLevel) : 0d;
+        var rankIndex = Mathf.Min(currentLevel, definition.maxLevel - 1);
+        var description = $"{definition.description}\nLEVEL {currentLevel}/{definition.maxLevel}";
+        UpgradeTooltip.Instance.Show(definition.title, description, price, pointerPosition);
     }
 
     void UpdateCurrentSize()
     {
-        var maximumSize = GetMaximumSize(definition);
-        var currentSize = BaseNodeSize + GetStartingPrice(definition) * StartingPriceSizeWeight + currentLevel * CurrentLevelSizeWeight;
+        var priceScale = Mathf.Log((float)UpgradeController.Instance.GetCost(nodeId, 0) + 1f, 2f);
+        var maximumSize = BaseNodeSize + priceScale * StartingPriceSizeWeight + definition.maxLevel * CurrentLevelSizeWeight;
+        var currentSize = BaseNodeSize + priceScale * StartingPriceSizeWeight + currentLevel * CurrentLevelSizeWeight;
+        nodeTransform.sizeDelta = Vector2.one * maximumSize;
         restingCubeScale = baseCubeScale * (currentSize / maximumSize);
         cubeTransform.localScale = restingCubeScale;
-    }
-
-    static float GetMaximumSize(UpgradeNodeDefinition nodeDefinition)
-    {
-        return BaseNodeSize + GetStartingPrice(nodeDefinition) * StartingPriceSizeWeight + nodeDefinition.maxLevel * CurrentLevelSizeWeight;
-    }
-
-    static int GetStartingPrice(UpgradeNodeDefinition nodeDefinition)
-    {
-        return nodeDefinition.levelCosts[0];
     }
 
     /// <summary>Raises the cube while the pointer is over the node.</summary>

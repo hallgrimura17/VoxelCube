@@ -6,6 +6,7 @@ using UnityEngine;
 internal sealed class MasteryProgressSave
 {
     public int skillPoints;
+    public bool soulMasteryUnlocked;
     public List<MasteryProgressEntry> levels = new();
 }
 
@@ -24,12 +25,14 @@ public sealed class MasterySystem : MonoBehaviour
     private readonly Dictionary<string, int> levelsByCreature = new();
     public static MasterySystem Instance { get; private set; }
     public int SkillPoints { get; private set; }
+    public bool SoulMasteryUnlocked { get; private set; }
 
     private void Awake()
     {
         Instance = this;
         var save = PlayerPrefs.HasKey(SaveKey) ? JsonUtility.FromJson<MasteryProgressSave>(PlayerPrefs.GetString(SaveKey)) : new MasteryProgressSave();
         SkillPoints = save.skillPoints;
+        SoulMasteryUnlocked = save.soulMasteryUnlocked;
         foreach (var entry in save.levels) levelsByCreature[entry.creatureId] = Mathf.Clamp(entry.level, 0, GetMaximumLevel(entry.creatureId));
     }
 
@@ -48,6 +51,7 @@ public sealed class MasterySystem : MonoBehaviour
         SkillPoints += amount;
         SaveProgress();
         if (MasteryTreePanelController.Instance != null) MasteryTreePanelController.Instance.Refresh();
+        if (UpgradeTreeController.Instance != null) UpgradeTreeController.Instance.RefreshNodes();
     }
 
     /// <summary>Purchases exactly the next mastery level for one skill point.</summary>
@@ -59,13 +63,34 @@ public sealed class MasterySystem : MonoBehaviour
         levelsByCreature[creatureId] = targetLevel;
         SaveProgress();
         if (MasteryTreePanelController.Instance != null) MasteryTreePanelController.Instance.Refresh();
+        if (UpgradeTreeController.Instance != null) UpgradeTreeController.Instance.RefreshNodes();
         if (SoulCoreSystem.Instance != null) SoulCoreSystem.Instance.RefreshAbilityUnlocks();
         return true;
     }
 
+    /// <summary>Unlocks Soul Mastery through its free upgrade-tree node.</summary>
+    public void UnlockSoulMastery()
+    {
+        SoulMasteryUnlocked = true;
+        SaveProgress();
+    }
+
+    /// <summary>Clears Soul Mastery when purchased upgrades are reset.</summary>
+    public void ResetSoulMastery()
+    {
+        SoulMasteryUnlocked = false;
+        SaveProgress();
+    }
+
+    /// <summary>Deletes saved mastery points, Soul Mastery, and creature ranks.</summary>
+    public static void ClearSavedProgress()
+    {
+        PlayerPrefs.DeleteKey(SaveKey);
+    }
+
     private void SaveProgress()
     {
-        var save = new MasteryProgressSave { skillPoints = SkillPoints };
+        var save = new MasteryProgressSave { skillPoints = SkillPoints, soulMasteryUnlocked = SoulMasteryUnlocked };
         foreach (var entry in levelsByCreature) save.levels.Add(new MasteryProgressEntry { creatureId = entry.Key, level = entry.Value });
         PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(save));
         PlayerPrefs.Save();

@@ -105,10 +105,11 @@ public class UFOController : MonoBehaviour, ISoulCoreCreature
 
         if (CanFireAtCube && Time.time >= nextShotTime)
         {
+            var creatureEfficiency = GameController.instance.Stats.GetMultiplier(PlayerStat.CreatureEfficiency);
             var projectilePosition = transform.position + shotDirection * projectileLaunchOffset;
             var projectile = Instantiate(projectilePrefab, projectilePosition, Quaternion.LookRotation(shotDirection));
-            projectile.Initialize(projectilePower);
-            nextShotTime = Time.time + fireInterval;
+            projectile.Initialize(projectilePower * creatureEfficiency);
+            nextShotTime = Time.time + fireInterval / creatureEfficiency;
         }
 
         if (beamLine.enabled)
@@ -202,9 +203,10 @@ public class UFOController : MonoBehaviour, ISoulCoreCreature
     private void ApplyBeamDamage()
     {
         var masteryLevel = MasterySystem.Instance.GetLevel(CreatureId);
+        var creatureEfficiency = GameController.instance.Stats.GetMultiplier(PlayerStat.CreatureEfficiency);
         var baseDamage = beamDamage > 0f ? beamDamage : projectilePower * 220f;
         var masteryMultiplier = masteryBeamActive && masteryLevel >= 4 ? AbilityDamageMultiplier : 1f;
-        VoxelModifier.MineChunksAtPoint(beamTargetPoint, beamTargetNormal, BeamImpactRadius, baseDamage * masteryMultiplier);
+        VoxelModifier.MineChunksAtPoint(beamTargetPoint, beamTargetNormal, BeamImpactRadius, baseDamage * masteryMultiplier * creatureEfficiency * GameController.instance.miningDamageMultiplier);
     }
 
     void OnDestroy()

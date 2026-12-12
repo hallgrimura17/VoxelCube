@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 public class SpawnModeTooltip : MonoBehaviour
 {
     private const string CameraModeText = "FIRING MODE: From Camera";
-    private const string CenterModeText = "FIRING MODE: Through Center";
+    private const string CenterModeText = "FIRING MODE: Around";
     [SerializeField] private GameObject tooltipPanel;
     [SerializeField] private TMP_Text tooltipText;
 

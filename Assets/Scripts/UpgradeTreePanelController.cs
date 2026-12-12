@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-/// <summary>Opens and closes the upgrade tree overlay.</summary>
+/// <summary>Navigates to the upgrade tree while keeping its panel root active.</summary>
 public class UpgradeTreePanelController : MonoBehaviour, IPointerClickHandler
 {
     [SerializeField] private GameObject upgradePanel;
@@ -9,31 +9,30 @@ public class UpgradeTreePanelController : MonoBehaviour, IPointerClickHandler
 
     void Awake()
     {
+        upgradePanel.SetActive(true);
         mapViewport = upgradePanel.transform.Find("Frame/MapViewport").GetComponent<RectTransform>();
     }
 
-    /// <summary>Toggles the upgrade tree overlay and updates gameplay input blocking.</summary>
-    public void TogglePanel()
-    {
-        SetPanelOpen(!upgradePanel.activeSelf);
-    }
+    /// <summary>Navigates the camera to the upgrade tree.</summary>
+    public void TogglePanel() => FocusUpgradeTree();
 
-    /// <summary>Closes the upgrade tree when a click lands outside its map viewport.</summary>
+    /// <summary>Navigates to the skill tree when a click lands outside the upgrade map viewport.</summary>
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (upgradePanel.activeSelf && !RectTransformUtility.RectangleContainsScreenPoint(mapViewport, eventData.position, eventData.pressEventCamera)) ClosePanel();
+        if (!RectTransformUtility.RectangleContainsScreenPoint(mapViewport, eventData.position, eventData.pressEventCamera)) ClosePanel();
     }
 
-    /// <summary>Closes the upgrade tree overlay and restores gameplay input.</summary>
-    public void ClosePanel()
+    /// <summary>Navigates to the skill tree without deactivating the upgrade panel.</summary>
+    public void ClosePanel() => FocusSkillTree();
+
+    /// <summary>Refreshes upgrade nodes and focuses the upgrade tree.</summary>
+    public void FocusUpgradeTree()
     {
-        SetPanelOpen(false);
+        upgradePanel.SetActive(true);
+        UpgradeTreeController.Instance.RefreshNodes();
+        ProgressionViewController.Instance.FocusUpgradeTree();
     }
 
-    void SetPanelOpen(bool isOpen)
-    {
-        upgradePanel.SetActive(isOpen);
-        UIController.Instance.SetPanelOpen(upgradePanel, isOpen);
-        if (isOpen) UpgradeTreeController.Instance.RefreshNodes();
-    }
+    /// <summary>Focuses the skill tree without deactivating the upgrade panel.</summary>
+    public void FocusSkillTree() => ProgressionViewController.Instance.FocusSkillTree();
 }

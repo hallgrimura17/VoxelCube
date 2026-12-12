@@ -42,6 +42,7 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
     private static readonly Vector3 CharacterCenter = Vector3.up * (PlayerHeight * 0.5f);
     public static PlayerPerspectiveController Instance { get; private set; }
     public PerspectiveMode CurrentMode { get; private set; } = PerspectiveMode.Orbit;
+    public bool IsCursorLocked => cursorLocked;
 
     private void Awake()
     {
@@ -54,6 +55,7 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
     private CharacterController characterController;
     private BlasterTool blasterTool;
     private BlobAssetReference<Unity.Physics.Collider> fpsCapsuleCollider;
+    private World entityWorld;
     private EntityQuery physicsWorldQuery;
     private float orbitDistance;
     private float yaw;
@@ -70,6 +72,7 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
     private float groundHeight;
     private bool resourceGrounded;
     private bool cursorLocked;
+    private InputAction cursorLockAction;
 
     /// <summary>Initializes the perspective controller using the existing player camera rig.</summary>
     public void Initialize(BlasterTool blaster)
@@ -78,6 +81,7 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
         orbitPivot = playerTransform.parent;
         blasterTool = blaster;
         cameraTransform = Camera.main.transform;
+        cursorLockAction = WorldPanelInteractor.Instance.CursorLockAction;
         orbitDistance = -playerTransform.localPosition.z;
         var westWall = GameObject.Find("ResourceWall_West").GetComponent<BoxCollider>().bounds;
         var eastWall = GameObject.Find("ResourceWall_East").GetComponent<BoxCollider>().bounds;
@@ -98,7 +102,8 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
         characterController.stepOffset = 0.3f;
         characterController.slopeLimit = 45f;
         characterController.enabled = false;
-        var entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
+        entityWorld = World.DefaultGameObjectInjectionWorld;
+        var entityManager = entityWorld.EntityManager;
         physicsWorldQuery = entityManager.CreateEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
         var filter = new CollisionFilter { BelongsTo = uint.MaxValue, CollidesWith = 1u, GroupIndex = 0 };
         var capsule = new CapsuleGeometry { Vertex0 = new float3(0f, PlayerRadius, 0f), Vertex1 = new float3(0f, PlayerHeight - PlayerRadius, 0f), Radius = PlayerRadius };
@@ -126,13 +131,36 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
         ToolHotbar.Instance.RefreshPerspectiveControls();
     }
 
+    /// <summary>Sets the world-space camera pose and synchronizes perspective and orbit rig state.</summary>
+    public void SetCameraPose(Vector3 worldPosition, Quaternion worldRotation)
+    {
+        yaw = worldRotation.eulerAngles.y;
+        pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, worldRotation.eulerAngles.x), -89f, 89f);
+        if (CurrentMode == PerspectiveMode.Orbit)
+        {
+            pitch = Mathf.Clamp(pitch, -80f, 80f);
+            orbitPivot.rotation = Quaternion.Euler(pitch, yaw, 0f);
+            playerTransform.SetParent(orbitPivot, false);
+            playerTransform.localPosition = Vector3.back * orbitDistance;
+            playerTransform.localRotation = Quaternion.identity;
+            cameraTransform.localPosition = Vector3.zero;
+            cameraTransform.localRotation = Quaternion.identity;
+            orbitPivot.position = worldPosition - orbitPivot.rotation * Vector3.back * orbitDistance;
+            blasterTool.SetOrbitState(yaw, pitch, orbitDistance);
+            return;
+        }
+        playerTransform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        playerTransform.position = worldPosition - playerTransform.rotation * cameraTransform.localPosition;
+    }
+
     private void Update()
     {
-        if (CurrentMode == PerspectiveMode.Orbit) return;
-        var mouse = Mouse.current;
-        if (mouse.rightButton.wasPressedThisFrame) SetCursorLocked(!cursorLocked);
+        if (cursorLockAction.WasPressedThisFrame()) ToggleCursorLock();
         if (UIController.Instance.IsGameplayInputBlocked || !cursorLocked) return;
+        var mouse = Mouse.current;
         UpdateLook(mouse);
+        if (CurrentMode == PerspectiveMode.Orbit) return;
         if (CurrentMode == PerspectiveMode.FreeCam) UpdateFreeCam();
         else UpdateFps();
     }
@@ -141,9 +169,18 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
     {
         var delta = mouse.delta.ReadValue() * MouseSensitivity;
         yaw += delta.x;
-        pitch = Mathf.Clamp(pitch - delta.y, -89f, 89f);
-        playerTransform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        var maximumPitch = CurrentMode == PerspectiveMode.Orbit ? 80f : 89f;
+        pitch = Mathf.Clamp(pitch - delta.y, -maximumPitch, maximumPitch);
+        if (CurrentMode == PerspectiveMode.Orbit)
+        {
+            orbitPivot.rotation = Quaternion.Euler(pitch, yaw, 0f);
+            blasterTool.SetOrbitState(yaw, pitch, blasterTool.OrbitDistance);
+        }
+        else
+        {
+            playerTransform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
     }
 
     private void UpdateFreeCam()
@@ -354,7 +391,13 @@ public sealed class PlayerPerspectiveController : MonoBehaviour
     private void OnDestroy()
     {
         fpsCapsuleCollider.Dispose();
-        physicsWorldQuery.Dispose();
+        if (entityWorld != null && entityWorld.IsCreated) physicsWorldQuery.Dispose();
+    }
+
+    /// <summary>Toggles cursor locking and visibility in every perspective mode.</summary>
+    public void ToggleCursorLock()
+    {
+        SetCursorLocked(!cursorLocked);
     }
 
     private void SetCursorLocked(bool isLocked)

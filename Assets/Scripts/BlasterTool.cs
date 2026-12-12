@@ -11,14 +11,12 @@ public class BlasterTool : PlayerTool
     public float OrbitDistance => desiredCameraDistance;
     public override string DisplayName => "Blaster";
     public override int HotbarOrder => 0;
-    public override bool IsUnlocked => true;
+    public override bool IsUnlocked => isUnlocked;
+    private bool isUnlocked;
 
 
-    [SerializeField] private float orbitSensitivity = 0.2f;
     [SerializeField] private float baseFireInterval = 0.35f;
     private const float MinAimDirectionSqrMagnitude = 0.0001f;
-    private const float MinOrbitPitch = -80f;
-    private const float MaxOrbitPitch = 80f;
     private const float CameraSurfacePadding = 5f;
     private const float CameraOriginVerticalOffset = 0.5f;
     private const float MaximumAimDistance = 1000f;
@@ -30,13 +28,9 @@ public class BlasterTool : PlayerTool
     private Camera mainCamera;
     private Transform playerCameraTransform;
     private Transform cameraPivot;
-    private float orbitYaw;
-    private float orbitPitch;
     private float desiredCameraDistance;
     private float defaultCameraDistance;
     private float nextFireTime;
-    private int projectileCount = 1;
-    private float fireRateMultiplier = 1f;
     private AudioSource shootAudios;
 
     void Start()
@@ -45,9 +39,6 @@ public class BlasterTool : PlayerTool
         UIController.Instance.SetSpawnMode(SpawnFromCamera);
         playerCameraTransform = transform.parent;
         cameraPivot = playerCameraTransform.parent;
-        var rotation = cameraPivot.eulerAngles;
-        orbitYaw = rotation.y;
-        orbitPitch = rotation.x > 180f ? rotation.x - 360f : rotation.x;
         desiredCameraDistance = Mathf.Max(MinimumCameraDistance, -playerCameraTransform.localPosition.z);
         defaultCameraDistance = desiredCameraDistance;
     }
@@ -65,17 +56,10 @@ public class BlasterTool : PlayerTool
             if (isOrbitMode) UpdateCameraZoom(mouse, false);
             return;
         }
-        if (isOrbitMode && mouse.rightButton.isPressed)
-        {
-            var mouseDelta = mouse.delta.ReadValue();
-            orbitYaw += mouseDelta.x * orbitSensitivity;
-            orbitPitch = Mathf.Clamp(orbitPitch - mouseDelta.y * orbitSensitivity, MinOrbitPitch, MaxOrbitPitch);
-            cameraPivot.rotation = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
-        }
         if (IsSelected && mouse.leftButton.isPressed && Time.time >= nextFireTime)
         {
             ShootProjectile(0);
-            nextFireTime = Time.time + baseFireInterval / fireRateMultiplier;
+            nextFireTime = Time.time + baseFireInterval / GameController.instance.Stats.GetMultiplier(PlayerStat.FireRate);
         }
         if (isOrbitMode) UpdateCameraZoom(mouse, true);
     }
@@ -96,10 +80,8 @@ public class BlasterTool : PlayerTool
     /// <summary>Synchronizes orbit angles and camera distance after returning from a free-movement mode.</summary>
     public void SetOrbitState(float yaw, float pitch, float distance)
     {
-        orbitYaw = yaw;
-        orbitPitch = pitch;
         desiredCameraDistance = distance;
-        cameraPivot.rotation = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
+        cameraPivot.rotation = Quaternion.Euler(pitch, yaw, 0f);
     }
 
     /// <summary>Toggles projectile spawning between the camera and the player weapon position.</summary>
@@ -129,11 +111,12 @@ public class BlasterTool : PlayerTool
         var aimRay = mainCamera.ScreenPointToRay(aimPosition);
         var position = aimRay.origin - mainCamera.transform.up * CameraOriginVerticalOffset;
         var direction = aimRay.direction;
-        if (!SpawnFromCamera)
+        var targetCenter = GameController.CubeOffset;
+        var targetCollider = TerrainChunkManager.instance.Chunk.GetComponent<MeshCollider>();
+        var aimPoint = targetCollider.Raycast(aimRay, out var hit, MaximumAimDistance) ? hit.point : aimRay.GetPoint(Mathf.Max(0f, Vector3.Dot(targetCenter - aimRay.origin, aimRay.direction)));
+        if (SpawnFromCamera) direction = (aimPoint - position).normalized;
+        else
         {
-            var targetCenter = GameController.CubeOffset;
-            var targetCollider = TerrainChunkManager.instance.Chunk.GetComponent<MeshCollider>();
-            var aimPoint = targetCollider.Raycast(aimRay, out var hit, MaximumAimDistance) ? hit.point : aimRay.GetPoint(Mathf.Max(0f, Vector3.Dot(targetCenter - aimRay.origin, aimRay.direction)));
             var lineDirection = (targetCenter - aimPoint).normalized;
             position = transform.position + transform.up * CameraOriginVerticalOffset;
             if (lineDirection.sqrMagnitude < MinAimDirectionSqrMagnitude) direction = targetCenter - position;
@@ -145,28 +128,25 @@ public class BlasterTool : PlayerTool
             }
         }
 
-        for (var shot = 0; shot < projectileCount; shot++)
-        {
-            var spread = (shot - (projectileCount - 1) * 0.5f) * 3f;
-            SpawnProjectile(position, Quaternion.AngleAxis(spread, Vector3.up) * direction, index);
-        }
+        SpawnProjectile(position, direction, index);
     }
 
-    public void AddProjectileCount(int amount)
+    /// <summary>Sets whether progression has unlocked this tool.</summary>
+    public void SetUnlocked(bool unlocked)
     {
-        projectileCount += amount;
+        isUnlocked = unlocked;
     }
 
+    /// <summary>Applies the configured fire-rate upgrade to the shared stat controller.</summary>
     public void ApplyFireRateUpgrade(float amount)
     {
-        fireRateMultiplier += amount;
+        GameController.instance.Stats.AddUpgradeBonus(PlayerStat.FireRate, amount);
     }
 
-    /// <summary>Restores projectile count and fire rate to their base values.</summary>
+    /// <summary>Restores the locked tool state when purchased upgrades are reset.</summary>
     public void ResetUpgradeEffects()
     {
-        projectileCount = 1;
-        fireRateMultiplier = 1f;
+        isUnlocked = false;
     }
 
     public void SpawnProjectile(Vector3 position, Vector3 direction, int index)

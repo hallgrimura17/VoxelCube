@@ -111,9 +111,13 @@ public partial class CubeResourceMergeSystem : SystemBase
         var survivor = entityA == selectedEntity ? entityA : entityB == selectedEntity ? entityB : entityA.Index < entityB.Index ? entityA : entityB;
         var consumed = survivor == entityA ? entityB : entityA;
         var resource = survivor == entityA ? resourceA : resourceB;
+        var surplusTier = resource.Tier;
         resource.Tier++;
-        var scale = CubeResourceEntityFactory.GetResourceScale(resource.Tier, GameController.instance.ResourceCubeMergeSizeMultiplier);
+        var mergeSurplusMultiplier = GameController.instance.Stats.GetMultiplier(PlayerStat.MergeSurplus);
+        var mergeSurplusChance = 1f - 1f / mergeSurplusMultiplier;
         var mergePosition = Unity.Mathematics.math.lerp(transformA.Position, transformB.Position, 0.5f);
+        if (UnityEngine.Random.value < mergeSurplusChance) CubeResourceEntityFactory.SpawnMergeSurplus(new UnityEngine.Vector3(mergePosition.x, mergePosition.y, mergePosition.z), surplusTier);
+        var scale = CubeResourceEntityFactory.GetResourceScale(resource.Tier);
         var transform = EntityManager.GetComponentData<LocalTransform>(survivor);
         transform.Position = mergePosition;
         transform.Rotation = Unity.Mathematics.math.slerp(transformA.Rotation, transformB.Rotation, 0.5f);

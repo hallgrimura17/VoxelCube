@@ -16,9 +16,7 @@ public class ToolHotbar : MonoBehaviour
     [SerializeField] private TMP_Text[] slotLabels;
     [SerializeField] private Image[] slotBackgrounds;
     [SerializeField] private Button[] blasterModeButtons;
-    [SerializeField] private TMP_Text[] blasterModeLabels;
     [SerializeField] private Button[] magnetModeButtons;
-    [SerializeField] private TMP_Text[] magnetModeLabels;
     [SerializeField] private Button[] perspectiveButtons;
     [SerializeField] private GameObject perspectiveCrosshair;
 
@@ -30,6 +28,10 @@ public class ToolHotbar : MonoBehaviour
     private PlayerPerspectiveController perspectiveController;
 
     public static ToolHotbar Instance { get; private set; }
+    /// <summary>Gets the currently selected unlocked player tool.</summary>
+    public PlayerTool SelectedTool => selectedTool;
+    /// <summary>Gets the number of unlocked tools available in the hotbar.</summary>
+    public int UnlockedToolCount => unlockedTools.Count;
 
     void Awake()
     {
@@ -69,7 +71,7 @@ public class ToolHotbar : MonoBehaviour
         }
         if (keyboard.eKey.wasPressedThisFrame)
         {
-            ToggleSelectedToolMode();
+            if (!WorldPanelInteractor.Instance.TryInteractAtCenter()) ToggleSelectedToolMode();
             return;
         }
         if (keyboard.digit1Key.wasPressedThisFrame) SelectTool(0);
@@ -100,6 +102,7 @@ public class ToolHotbar : MonoBehaviour
         {
             if (tools[index] is BlasterTool blaster) blasterTool = blaster;
             if (tools[index] is MagnetTool magnet) magnetTool = magnet;
+            if (tools[index] is VacuumTool vacuum) vacuum.RefreshHudVisibility();
             if (tools[index].IsUnlocked) unlockedTools.Add(tools[index]);
         }
         for (var index = 0; index < slotButtons.Length; index++)
@@ -132,19 +135,18 @@ public class ToolHotbar : MonoBehaviour
 
 
 
-    /// <summary>Refreshes mode button visibility, labels, and active-mode highlighting.</summary>
+    /// <summary>Refreshes mode button visibility and active-mode highlighting.</summary>
     public void RefreshModeControls()
     {
-        SetModeButton(blasterModeButtons[0], blasterModeLabels[0], "CAMERA", blasterTool != null && blasterTool.IsUnlocked && selectedTool == blasterTool, blasterTool != null && blasterTool.SpawnFromCamera);
-        SetModeButton(blasterModeButtons[1], blasterModeLabels[1], "CENTER", blasterTool != null && blasterTool.IsUnlocked && selectedTool == blasterTool, blasterTool != null && !blasterTool.SpawnFromCamera);
-        SetModeButton(magnetModeButtons[0], magnetModeLabels[0], "SELECT", magnetTool != null && magnetTool.IsUnlocked && selectedTool == magnetTool, magnetTool != null && !magnetTool.IsPullMode);
-        SetModeButton(magnetModeButtons[1], magnetModeLabels[1], "PULL", magnetTool != null && magnetTool.IsUnlocked && selectedTool == magnetTool, magnetTool != null && magnetTool.IsPullMode);
+        SetModeButton(blasterModeButtons[0], blasterTool != null && blasterTool.IsUnlocked && selectedTool == blasterTool, blasterTool != null && blasterTool.SpawnFromCamera);
+        SetModeButton(blasterModeButtons[1], blasterTool != null && blasterTool.IsUnlocked && selectedTool == blasterTool, blasterTool != null && !blasterTool.SpawnFromCamera);
+        SetModeButton(magnetModeButtons[0], magnetTool != null && magnetTool.IsUnlocked && selectedTool == magnetTool, magnetTool != null && !magnetTool.IsPullMode);
+        SetModeButton(magnetModeButtons[1], magnetTool != null && magnetTool.IsUnlocked && magnetTool.IsPullModeUnlocked && selectedTool == magnetTool, magnetTool != null && magnetTool.IsPullMode);
     }
 
-    private static void SetModeButton(Button button, TMP_Text label, string text, bool visible, bool isSelected)
+    private static void SetModeButton(Button button, bool visible, bool isSelected)
     {
         button.gameObject.SetActive(visible);
-        label.text = text;
         button.transition = Selectable.Transition.None;
         button.targetGraphic.color = isSelected ? SelectedModeColor : UnselectedModeColor;
     }

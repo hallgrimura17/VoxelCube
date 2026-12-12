@@ -12,7 +12,7 @@ public sealed class MagnetTool : PlayerTool
     private enum MagnetMode { Select, Pull }
     private const float MaxRaycastDistance = 500f;
     private const float PullTargetHeightOffset = 1f;
-    private const float StartingPullSpeed = 8f;
+    public const float BasePullSpeed = 8f;
     private const float SelectModeSurfaceClearance = 0.1f;
     private const float SelectModeEffectScale = 0.5f;
     private const float MagnetEffectSurfaceOffset = 0.1f;
@@ -23,9 +23,9 @@ public sealed class MagnetTool : PlayerTool
     [SerializeField] private LayerMask pullCollisionLayers = (1 << GroundLayerIndex) | (1 << WallLayerIndex);
     private MagnetMode mode;
     private float magnetRange;
-    private float magnetPullSpeed = StartingPullSpeed;
     private Camera mainCamera;
     private EntityManager entityManager;
+    private World entityWorld;
     private EntityQuery physicsWorldQuery;
     private ParticleSystem magnetEffect;
     private Entity grabbedResource = Entity.Null;
@@ -35,6 +35,7 @@ public sealed class MagnetTool : PlayerTool
     public bool IsPullMode => mode == MagnetMode.Pull;
     public override int HotbarOrder => 2;
     public override bool IsUnlocked => UpgradeController.Instance.IsInitialized && UpgradeController.Instance.GetLevel("magnet_field") > 0;
+    public bool IsPullModeUnlocked => UpgradeController.Instance.IsInitialized && UpgradeController.Instance.GetLevel("magnet_pull_mode") > 0;
 
     private void Awake()
     {
@@ -44,7 +45,8 @@ public sealed class MagnetTool : PlayerTool
     private void Start()
     {
         mainCamera = Camera.main;
-        entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
+        entityWorld = World.DefaultGameObjectInjectionWorld;
+        entityManager = entityWorld.EntityManager;
         physicsWorldQuery = entityManager.CreateEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
         magnetEffect = ParticleManager.instance.GetParticleSystem("Magnet");
         var effectMain = magnetEffect.main;
@@ -55,6 +57,7 @@ public sealed class MagnetTool : PlayerTool
     /// <summary>Toggles between Select and Pull mode.</summary>
     public override void ToggleMode()
     {
+        if (mode == MagnetMode.Select && !IsPullModeUnlocked) return;
         SetMode(mode == MagnetMode.Select ? MagnetMode.Pull : MagnetMode.Select);
     }
 
@@ -67,6 +70,7 @@ public sealed class MagnetTool : PlayerTool
     /// <summary>Switches the Magnet to Pull mode.</summary>
     public void SetPullMode()
     {
+        if (!IsPullModeUnlocked) return;
         SetMode(MagnetMode.Pull);
     }
 
@@ -81,6 +85,7 @@ public sealed class MagnetTool : PlayerTool
 
     private void Update()
     {
+        if (mode == MagnetMode.Pull && !IsPullModeUnlocked) SetMode(MagnetMode.Select);
         if (!IsSelected || !Mouse.current.leftButton.isPressed || !IsUnlocked || UIController.Instance.IsGameplayInputBlocked)
         {
             grabbedResource = Entity.Null;
@@ -103,7 +108,7 @@ public sealed class MagnetTool : PlayerTool
             StopMagnetEffect();
             return;
         }
-        GameController.instance.SetResourceAttraction(Entity.Null, hit.point + mainCamera.transform.up * PullTargetHeightOffset, magnetRange, magnetPullSpeed);
+        GameController.instance.SetResourceAttraction(Entity.Null, hit.point + mainCamera.transform.up * PullTargetHeightOffset, magnetRange, GetPullSpeed());
         UpdateMagnetEffect(hit.point + hit.normal * MagnetEffectSurfaceOffset, magnetRange, hit.normal);
     }
 
@@ -133,7 +138,7 @@ public sealed class MagnetTool : PlayerTool
         }
         var cubeHalfExtent = entityManager.GetComponentData<LocalTransform>(grabbedResource).Scale * 0.5f + SelectModeSurfaceClearance;
         var targetPosition = hit.point + hit.normal * cubeHalfExtent;
-        GameController.instance.SetResourceAttraction(grabbedResource, targetPosition, magnetRange, magnetPullSpeed * SelectModePullSpeedMultiplier);
+        GameController.instance.SetResourceAttraction(grabbedResource, targetPosition, magnetRange, GetPullSpeed() * SelectModePullSpeedMultiplier);
         UpdateMagnetEffect(targetPosition + hit.normal * MagnetEffectSurfaceOffset, SelectModeEffectScale, hit.normal);
     }
 
@@ -199,14 +204,13 @@ public sealed class MagnetTool : PlayerTool
 
     private void OnDestroy()
     {
-        physicsWorldQuery.Dispose();
+        if (entityWorld != null && entityWorld.IsCreated) physicsWorldQuery.Dispose();
     }
 
     /// <summary>Restores the Magnet's locked defaults before upgrade effects are recalculated.</summary>
     public void ResetUpgradeEffects()
     {
         magnetRange = startingMagnetRange;
-        magnetPullSpeed = StartingPullSpeed;
         GameController.instance.ClearResourceAttraction();
     }
 
@@ -222,9 +226,8 @@ public sealed class MagnetTool : PlayerTool
         magnetRange += amount;
     }
 
-    /// <summary>Increases the Magnet's pull speed by the purchased upgrade amount.</summary>
-    public void ApplyMagnetPullSpeedUpgrade(float amount)
+    private float GetPullSpeed()
     {
-        magnetPullSpeed += amount;
+        return BasePullSpeed * GameController.instance.Stats.GetMultiplier(PlayerStat.MagnetPullSpeed);
     }
 }

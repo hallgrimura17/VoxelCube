@@ -83,12 +83,12 @@ Material:
     - _DitherDistance: 150
     - _DitherOffset: 20
     - _DstBlend: 0
-    - _Metallic: 0.06
+    - _Metallic: 0.08
     - _NoiseScale: 9.8
     - _QueueControl: 0
     - _QueueOffset: 0
     - _ReceiveShadows: 1
-    - _Smoothness: 0
+    - _Smoothness: 0.12
     - _SrcBlend: 1
     - _Surface: 0
     - _Tiling: 0.1
@@ -99,7 +99,7 @@ Material:
     - _ZWrite: 1
     - _ZWriteControl: 0
     m_Colors:
-    - _BaseColor: {r: 0.3962264, g: 0.3962264, b: 0.3962264, a: 1}
+    - _BaseColor: {r: 0.35, g: 0.33, b: 0.29, a: 1}
     - _Blend: {r: 0, g: 0, b: 0, a: 0}
     - _NoiseRange: {r: 0, g: 20, b: 0, a: 0}
     - _Tiling: {r: 1, g: 1, b: 0, a: 0}

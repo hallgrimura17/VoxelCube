@@ -2,6 +2,7 @@ using Assets.Extensions;
 using Assets.Resources;
 using System.Collections;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 public partial class TerrainChunkManager : MonoBehaviour
@@ -26,18 +27,40 @@ public partial class TerrainChunkManager : MonoBehaviour
     private const float DisconnectedVoxelCheckInterval = 1f;
     private const float CubeCollapseDuration = 3f;
     private const float CubeCollapseEndScale = 0.1f;
+    private const float CubeCompressionDelaySeconds = 10f;
+    private const float CubeCompressionGatherDuration = 0.8f;
+    private const float CubeCompressionMergeDuration = 0.6f;
+    private const float CubeCompressionStartScale = 0.1f;
+    private const float CubeCompressionStartCubeletSize = 1f;
+    private const float CubeCompressionAssemblyCubeletSize = 0.5f;
+    private const float CubeCompressionFinalCubeletSize = 0.125f;
+    private const float CubeCompressionGatherRadius = 1.1f;
+    private const float CubeDecompressionScatterDuration = 0.55f;
+    private const float CubeDecompressionDiscardDuration = 0.65f;
+    private const float CubeDecompressionMergeDuration = 0.75f;
+    private const float CubeDecompressionScatterMultiplier = 1.25f;
+    private const int CubeDecompressionSurvivorIndex = 0;
+    private const float CompressionAnnouncementFlashSpeed = 0.35f;
+    private const float CompressionAnnouncementMessageInterval = 2f;
+    private const float CompressionAnnouncementFadeSeconds = 5f;
     private const float CollapsedVoxelImpulseMultiplier = 32f;
     private const int CollapseDropBatchSize = 32;
     private const float CollapseDropSpawnAreaSize = 6f;
+    private static readonly Color CompressionAnnouncementColorA = new(0.25f, 0.85f, 1f, 1f);
+    private static readonly Color CompressionAnnouncementColorB = new(1f, 0.72f, 0.25f, 1f);
     [SerializeField] private AnimationCurve collapseShrinkCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-    private bool prestigeGrantedForCubeClear;
+    [SerializeField] private TMP_Text compressionAnnouncement;
     private bool masteryPointGrantedForCubeClear;
     private bool isCollapsing;
     private bool isCubeCollapsed;
+    public bool IsDecompressing { get; private set; }
     private Coroutine collapseRoutine;
+    private Coroutine decompressionCompletionRoutine;
     private Vector3 chunkBasePosition;
     private Vector3 chunkBaseScale;
     private readonly List<VoxelModification> pendingCollapseVoxels = new();
+    private readonly Dictionary<Vector3Int, float> pendingMiningDamage = new();
+    private readonly List<GameObject> compressionCubelets = new();
     private float nextDisconnectedVoxelCheckTime;
     private int lastDisconnectedVoxelCheckRevision = -1;
 
@@ -63,12 +86,13 @@ public partial class TerrainChunkManager : MonoBehaviour
         ChunkTemplate.Size = ChunkDataSize;
         chunkBasePosition = Chunk != null ? Chunk.transform.localPosition : ChunkTemplate.transform.localPosition;
         chunkBaseScale = Chunk != null ? Chunk.transform.localScale : ChunkTemplate.transform.localScale;
+        compressionAnnouncement.gameObject.SetActive(false);
         MaxDepth = HoleSize.y * ChunkWorldSize;
     }
 
     private void Update()
     {
-        if (isCollapsing || Time.time < nextDisconnectedVoxelCheckTime) return;
+        if (isCollapsing || IsDecompressing || Time.time < nextDisconnectedVoxelCheckTime) return;
         nextDisconnectedVoxelCheckTime = Time.time + DisconnectedVoxelCheckInterval;
         if (lastDisconnectedVoxelCheckRevision == VoxelDataRevision) return;
         if (Chunk != null && Chunk.IsInitialized && !IsCenterVoxelSolid())
@@ -280,8 +304,148 @@ public partial class TerrainChunkManager : MonoBehaviour
         if (releasedVoxels.Count > 0) yield return SpawnCollapseDropsInBatches(releasedVoxels, collapsedCenter);
         lastDisconnectedVoxelCheckRevision = VoxelDataRevision;
         GrantCubeClearRewards();
+        yield return ShowCompressionCountdown();
+        pendingMiningDamage.Clear();
+        var resourceValueIncreased = GameController.instance.CompressCube();
+        compressionAnnouncement.text = "Cube compressing";
+        compressionAnnouncement.color = Color.white;
+        yield return CompressAndRespawnCube(collapsedCenter);
+        yield return ShowCompressionComplete(resourceValueIncreased);
         collapseRoutine = null;
         isCollapsing = false;
+    }
+
+    private IEnumerator ShowCompressionCountdown()
+    {
+        compressionAnnouncement.gameObject.SetActive(true);
+        var remainingSeconds = CubeCompressionDelaySeconds;
+        while (remainingSeconds > 0f)
+        {
+            compressionAnnouncement.text = $"Compression starting in: {remainingSeconds:00.00}s";
+            compressionAnnouncement.color = Color.Lerp(CompressionAnnouncementColorA, CompressionAnnouncementColorB, Mathf.PingPong(Time.time * CompressionAnnouncementFlashSpeed, 1f));
+            remainingSeconds = Mathf.Max(0f, remainingSeconds - Time.deltaTime);
+            yield return null;
+        }
+    }
+
+    private IEnumerator CompressAndRespawnCube(Vector3 compressionCenter)
+    {
+        var cubelets = new GameObject[8];
+        var fullCubeletSize = ChunkWorldSize * CubeCompressionStartCubeletSize;
+        var assemblyCubeletSize = ChunkWorldSize * CubeCompressionAssemblyCubeletSize;
+        var finalCubeletSize = ChunkWorldSize * CubeCompressionFinalCubeletSize;
+        var gatherRadius = ChunkWorldSize * CubeCompressionGatherRadius;
+        var cubeMaterial = Chunk.GetComponent<MeshRenderer>().sharedMaterial;
+        for (var index = 0; index < cubelets.Length; index++)
+        {
+            var cubelet = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(cubelet.GetComponent<BoxCollider>());
+            cubelet.GetComponent<MeshRenderer>().sharedMaterial = cubeMaterial;
+            cubelet.transform.localScale = Vector3.one * fullCubeletSize;
+            cubelet.transform.position = compressionCenter + GetCompressionCubeletDirection(index) * gatherRadius;
+            cubelets[index] = cubelet;
+            compressionCubelets.Add(cubelet);
+        }
+        var elapsed = 0f;
+        while (elapsed < CubeCompressionGatherDuration)
+        {
+            elapsed += Time.deltaTime;
+            var progress = collapseShrinkCurve.Evaluate(Mathf.Clamp01(elapsed / CubeCompressionGatherDuration));
+            for (var index = 0; index < cubelets.Length; index++)
+            {
+                var direction = GetCompressionCubeletDirection(index);
+                var assemblyPosition = compressionCenter + direction * (assemblyCubeletSize * 0.5f);
+                cubelets[index].transform.position = Vector3.Lerp(compressionCenter + direction * gatherRadius, assemblyPosition, progress);
+                cubelets[index].transform.localScale = Vector3.one * Mathf.Lerp(fullCubeletSize, assemblyCubeletSize, progress);
+            }
+            yield return null;
+        }
+        SetChunkCompressionScale(CubeCompressionStartScale);
+        Chunk.LoadChunkData(Chunk.ChunkData.Density, Chunk.ChunkData.Material);
+        elapsed = 0f;
+        while (elapsed < CubeCompressionMergeDuration)
+        {
+            elapsed += Time.deltaTime;
+            var progress = collapseShrinkCurve.Evaluate(Mathf.Clamp01(elapsed / CubeCompressionMergeDuration));
+            SetChunkCompressionScale(Mathf.Lerp(CubeCompressionStartScale, 1f, progress));
+            for (var index = 0; index < cubelets.Length; index++)
+            {
+                var direction = GetCompressionCubeletDirection(index);
+                var assemblyPosition = compressionCenter + direction * (assemblyCubeletSize * 0.5f);
+                cubelets[index].transform.position = Vector3.Lerp(assemblyPosition, compressionCenter, progress);
+                cubelets[index].transform.localScale = Vector3.one * Mathf.Lerp(assemblyCubeletSize, finalCubeletSize, progress);
+            }
+            yield return null;
+        }
+        SetChunkCompressionScale(1f);
+        for (var index = 0; index < cubelets.Length; index++) Destroy(cubelets[index]);
+        compressionCubelets.Clear();
+        pendingMiningDamage.Clear();
+        isCubeCollapsed = false;
+        masteryPointGrantedForCubeClear = false;
+        lastDisconnectedVoxelCheckRevision = VoxelDataRevision;
+        nextDisconnectedVoxelCheckTime = Time.time + DisconnectedVoxelCheckInterval;
+    }
+
+    private IEnumerator ShowCompressionComplete(bool resourceValueIncreased)
+    {
+        yield return ShowCompletionMessages(new[] { "Cube Compressed...", resourceValueIncreased ? "Resource value increased" : "Maximum resource value reached", "Cube density increased." });
+    }
+
+    private IEnumerator ShowDecompressionComplete()
+    {
+        yield return ShowCompletionMessages(new[] { "Cube Decompressed", "Resource Value Decreased", "Cube Density Decreased." });
+        decompressionCompletionRoutine = null;
+    }
+
+    private IEnumerator ShowCompletionMessages(string[] messages)
+    {
+        compressionAnnouncement.gameObject.SetActive(true);
+        compressionAnnouncement.text = messages[0];
+        var elapsed = 0f;
+        compressionAnnouncement.color = GetCompressionAnnouncementColor(elapsed, 1f);
+        for (var index = 1; index < messages.Length; index++)
+        {
+            var intervalElapsed = 0f;
+            while (intervalElapsed < CompressionAnnouncementMessageInterval)
+            {
+                var deltaTime = Time.deltaTime;
+                intervalElapsed += deltaTime;
+                elapsed += deltaTime;
+                compressionAnnouncement.color = GetCompressionAnnouncementColor(elapsed, 1f);
+                yield return null;
+            }
+            compressionAnnouncement.text += $"\n{messages[index]}";
+        }
+        var fadeElapsed = 0f;
+        while (fadeElapsed < CompressionAnnouncementFadeSeconds)
+        {
+            var deltaTime = Time.deltaTime;
+            fadeElapsed += deltaTime;
+            elapsed += deltaTime;
+            compressionAnnouncement.color = GetCompressionAnnouncementColor(elapsed, 1f - Mathf.Clamp01(fadeElapsed / CompressionAnnouncementFadeSeconds));
+            yield return null;
+        }
+        compressionAnnouncement.gameObject.SetActive(false);
+    }
+
+    private static Color GetCompressionAnnouncementColor(float elapsed, float alpha)
+    {
+        var color = Color.Lerp(CompressionAnnouncementColorA, CompressionAnnouncementColorB, Mathf.PingPong(elapsed * CompressionAnnouncementFlashSpeed, 1f));
+        color.a = alpha;
+        return color;
+    }
+
+    private static Vector3 GetCompressionCubeletDirection(int index)
+    {
+        return new Vector3((index & 1) == 0 ? -1f : 1f, (index & 2) == 0 ? -1f : 1f, (index & 4) == 0 ? -1f : 1f);
+    }
+
+    private void SetChunkCompressionScale(float scale)
+    {
+        Chunk.transform.localScale = chunkBaseScale * scale;
+        var centerOffset = Vector3.Scale((Vector3)ChunkCenterOffset, chunkBaseScale);
+        Chunk.transform.localPosition = chunkBasePosition + Chunk.transform.localRotation * centerOffset * (1f - scale);
     }
 
     private static VoxelModification ScaleCollapseVoxelPosition(VoxelModification voxel, Vector3 originalCenter, Vector3 collapsedCenter)
@@ -314,25 +478,107 @@ public partial class TerrainChunkManager : MonoBehaviour
         }
     }
 
-    /// <summary>Restores the single terrain chunk from its original data.</summary>
-    public void ResetCube()
+    /// <summary>Plays the decompression animation while restoring the terrain at its current level.</summary>
+    public void DecompressCube()
     {
+        if (IsDecompressing) return;
+        if (decompressionCompletionRoutine != null)
+        {
+            StopCoroutine(decompressionCompletionRoutine);
+            decompressionCompletionRoutine = null;
+        }
         if (collapseRoutine != null) StopCoroutine(collapseRoutine);
         collapseRoutine = null;
+        StartCoroutine(DecompressCubeAnimation());
+    }
+
+    private IEnumerator DecompressCubeAnimation()
+    {
+        IsDecompressing = true;
         isCollapsing = false;
         isCubeCollapsed = false;
         pendingCollapseVoxels.Clear();
-        prestigeGrantedForCubeClear = false;
+        pendingMiningDamage.Clear();
+        compressionAnnouncement.gameObject.SetActive(false);
         masteryPointGrantedForCubeClear = false;
-        if (Chunk != null)
+        for (var index = 0; index < compressionCubelets.Count; index++) Destroy(compressionCubelets[index]);
+        compressionCubelets.Clear();
+        var chunkRenderer = Chunk.GetComponent<MeshRenderer>();
+        var chunkCollider = Chunk.GetComponent<MeshCollider>();
+        var decompressionCenter = Chunk.transform.TransformPoint((Vector3)ChunkCenterOffset);
+        chunkRenderer.enabled = false;
+        chunkCollider.enabled = false;
+        Chunk.transform.localPosition = chunkBasePosition;
+        Chunk.transform.localScale = chunkBaseScale;
+        Chunk.LoadChunkData(Chunk.ChunkData.Density, Chunk.ChunkData.Material);
+        SetChunkCompressionScale(CubeCompressionStartScale);
+        var cubeMaterial = chunkRenderer.sharedMaterial;
+        var cubeletScale = Vector3.Scale(chunkBaseScale, Vector3.one * (ChunkWorldSize * 0.5f));
+        var cubeletOffset = cubeletScale * 0.5f;
+        var cubelets = new GameObject[8];
+        var initialPositions = new Vector3[8];
+        var scatteredPositions = new Vector3[8];
+        for (var index = 0; index < cubelets.Length; index++)
         {
-            Chunk.transform.localPosition = chunkBasePosition;
-            Chunk.transform.localScale = chunkBaseScale;
-            Chunk.LoadChunkData(Chunk.ChunkData.Density, Chunk.ChunkData.Material);
+            var direction = GetCompressionCubeletDirection(index);
+            initialPositions[index] = decompressionCenter + Vector3.Scale(direction, cubeletOffset);
+            scatteredPositions[index] = decompressionCenter + Vector3.Scale(direction, cubeletOffset * CubeDecompressionScatterMultiplier);
+            var cubelet = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(cubelet.GetComponent<BoxCollider>());
+            cubelet.GetComponent<MeshRenderer>().sharedMaterial = cubeMaterial;
+            cubelet.transform.rotation = Chunk.transform.rotation;
+            cubelet.transform.localScale = cubeletScale;
+            cubelet.transform.position = initialPositions[index];
+            cubelets[index] = cubelet;
+            compressionCubelets.Add(cubelet);
         }
+        var elapsed = 0f;
+        while (elapsed < CubeDecompressionScatterDuration)
+        {
+            elapsed += Time.deltaTime;
+            var progress = collapseShrinkCurve.Evaluate(Mathf.Clamp01(elapsed / CubeDecompressionScatterDuration));
+            for (var index = 0; index < cubelets.Length; index++) cubelets[index].transform.position = Vector3.Lerp(initialPositions[index], scatteredPositions[index], progress);
+            yield return null;
+        }
+        chunkRenderer.enabled = true;
+        elapsed = 0f;
+        while (elapsed < CubeDecompressionDiscardDuration)
+        {
+            elapsed += Time.deltaTime;
+            var progress = collapseShrinkCurve.Evaluate(Mathf.Clamp01(elapsed / CubeDecompressionDiscardDuration));
+            for (var index = 0; index < cubelets.Length; index++)
+            {
+                var cubelet = cubelets[index];
+                var direction = GetCompressionCubeletDirection(index);
+                if (index == CubeDecompressionSurvivorIndex)
+                {
+                    cubelet.transform.position = Vector3.Lerp(scatteredPositions[index], decompressionCenter, progress);
+                    cubelet.transform.localScale = Vector3.Lerp(cubeletScale, Vector3.Scale(chunkBaseScale, Vector3.one * ChunkWorldSize), progress);
+                }
+                else
+                {
+                    var discardedPosition = scatteredPositions[index] + Vector3.Scale(direction, cubeletOffset * 0.75f);
+                    cubelet.transform.position = Vector3.Lerp(scatteredPositions[index], discardedPosition, progress);
+                    cubelet.transform.localScale = Vector3.Lerp(cubeletScale, Vector3.zero, progress);
+                }
+            }
+            SetChunkCompressionScale(Mathf.Lerp(CubeCompressionStartScale, 1f, progress));
+            yield return null;
+        }
+        for (var index = 0; index < cubelets.Length; index++) Destroy(cubelets[index]);
+        compressionCubelets.Clear();
+        SetChunkCompressionScale(1f);
+        chunkRenderer.enabled = true;
+        chunkCollider.enabled = true;
+        isCubeCollapsed = false;
+        pendingMiningDamage.Clear();
         lastDisconnectedVoxelCheckRevision = VoxelDataRevision;
         nextDisconnectedVoxelCheckTime = Time.time + DisconnectedVoxelCheckInterval;
+        IsDecompressing = false;
+        UIController.Instance.RefreshCompressionControls();
+        decompressionCompletionRoutine = StartCoroutine(ShowDecompressionComplete());
     }
+
 
     bool IsCubeCleared()
     {
@@ -345,11 +591,6 @@ public partial class TerrainChunkManager : MonoBehaviour
     private void GrantCubeClearRewards()
     {
         if (!IsCubeCleared()) return;
-        if (!prestigeGrantedForCubeClear)
-        {
-            prestigeGrantedForCubeClear = true;
-            GameController.instance.TryUnlockNextPrestige();
-        }
         if (!masteryPointGrantedForCubeClear)
         {
             masteryPointGrantedForCubeClear = true;
@@ -357,23 +598,27 @@ public partial class TerrainChunkManager : MonoBehaviour
         }
     }
 
-    public VoxelModification MineChunksAtPosition(Vector3 worldPoint, int amount, Vector3 normal)
+    public VoxelModification MineChunksAtPosition(Vector3 worldPoint, float amount, Vector3 normal)
     {
         return VoxelModification(worldPoint, amount, normal);
     }
 
-    private VoxelModification VoxelModification(Vector3 worldPoint, int amount, Vector3 normal)
+    private VoxelModification VoxelModification(Vector3 worldPoint, float amount, Vector3 normal)
     {
         if (isCollapsing) return new VoxelModification();
         var chunkPosition = WorldPositionToChunkPosition(worldPoint);
         var chunk = GetChunkAtPosition(chunkPosition);
-        if (chunk == null) return new VoxelModification();
+        if (chunk == null || amount <= 0f) return new VoxelModification();
         var voxelLocalPosition = (worldPoint / CubeSize - ChunkDataSize * chunkPosition).FloorToInt();
-        var voxelMaterial = (VoxelMaterial)chunk.GetMaterial(voxelLocalPosition);
-        var prestigeAdjustedAmount = amount / GameController.instance.CubeHardnessMultiplier;
-        var materialAdjustedDensity = (int)(prestigeAdjustedAmount / voxelMaterial.GetMaterialHardness());
-        var modification = chunk.AdjustDensity(voxelLocalPosition, -materialAdjustedDensity);
         var voxelPosition = chunk.Offset * ChunkDataSize + voxelLocalPosition;
+        var voxelMaterial = (VoxelMaterial)chunk.GetMaterial(voxelLocalPosition);
+        var adjustedDamage = amount / (GameController.instance.CubeHardnessMultiplier * voxelMaterial.GetMaterialHardness());
+        if (pendingMiningDamage.TryGetValue(voxelPosition, out var remainingDamage)) adjustedDamage += remainingDamage;
+        var materialAdjustedDensity = Mathf.FloorToInt(adjustedDamage);
+        pendingMiningDamage[voxelPosition] = adjustedDamage - materialAdjustedDensity;
+        if (materialAdjustedDensity <= 0) return new VoxelModification();
+        var modification = chunk.AdjustDensity(voxelLocalPosition, -materialAdjustedDensity);
+        if (modification.Density < IsoLevel) pendingMiningDamage.Remove(voxelPosition);
         modification.Position = (Vector3)voxelPosition * CubeSize;
         chunk.MakeDirty();
         if (modification.IsoFlip && modification.Density < IsoLevel && voxelPosition == CenterVoxelPosition)

@@ -1,14 +1,17 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
-/// <summary>Connects the prestige controls and displays the selected and unlocked prestige range.</summary>
-public class PrestigeControls : MonoBehaviour
+/// <summary>Connects the decompression control and displays compression details while hovered.</summary>
+public class PrestigeControls : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
-    [SerializeField] private Button lowerPrestigeButton;
-    [SerializeField] private Button resetCubeButton;
-    [SerializeField] private Button raisePrestigeButton;
-    [SerializeField] private TMP_Text resetCubeLabel;
+    [FormerlySerializedAs("resetCubeButton"), SerializeField] private Button decompressCubeButton;
+    [SerializeField] private TMP_Text compressionInfoText;
+    [SerializeField] private GameObject compressionInfoBackground;
+    private CanvasGroup decompressCubeCanvasGroup;
+    private bool isButtonHovered;
 
     public static PrestigeControls Instance { get; private set; }
 
@@ -19,18 +22,38 @@ public class PrestigeControls : MonoBehaviour
 
     void Start()
     {
-        lowerPrestigeButton.onClick.AddListener(GameController.instance.LowerPrestige);
-        resetCubeButton.onClick.AddListener(GameController.instance.ResetCube);
-        raisePrestigeButton.onClick.AddListener(GameController.instance.RaisePrestige);
+        decompressCubeButton.onClick.AddListener(GameController.instance.DecompressCube);
+        decompressCubeCanvasGroup = decompressCubeButton.GetComponent<CanvasGroup>();
+        compressionInfoText.gameObject.SetActive(true);
+        compressionInfoBackground.SetActive(false);
         Refresh();
     }
 
-    /// <summary>Refreshes the button states and selected prestige label.</summary>
+    /// <summary>Refreshes button availability and compression multiplier details.</summary>
     public void Refresh()
     {
         var controller = GameController.instance;
-        lowerPrestigeButton.gameObject.SetActive(controller.Prestige > 0);
-        raisePrestigeButton.gameObject.SetActive(controller.Prestige < controller.HighestUnlockedPrestige);
-        resetCubeLabel.text = $"RESET CUBE\nPRESTIGE {controller.Prestige}";
+        var canDecompress = controller.CompressionLevel > 0;
+        decompressCubeCanvasGroup.alpha = canDecompress ? 1f : 0f;
+        decompressCubeCanvasGroup.interactable = canDecompress && !TerrainChunkManager.instance.IsDecompressing;
+        decompressCubeCanvasGroup.blocksRaycasts = canDecompress;
+        decompressCubeButton.interactable = canDecompress && !TerrainChunkManager.instance.IsDecompressing;
+        compressionInfoText.text = $"COMPRESSION LEVEL {controller.CompressionLevel}\nRESOURCE VALUE MULTIPLIER  x{LargeNumberFormatter.Format(controller.resourceValue)}\nDENSITY MULTIPLIER  x{LargeNumberFormatter.Format(controller.CubeHardnessMultiplier)}";
+        compressionInfoText.gameObject.SetActive(true);
+        compressionInfoBackground.SetActive(isButtonHovered && canDecompress);
+    }
+
+    /// <summary>Shows the compression readout while the button is hovered.</summary>
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        isButtonHovered = true;
+        Refresh();
+    }
+
+    /// <summary>Hides the compression readout after the pointer leaves the button.</summary>
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        isButtonHovered = false;
+        compressionInfoBackground.SetActive(false);
     }
 }

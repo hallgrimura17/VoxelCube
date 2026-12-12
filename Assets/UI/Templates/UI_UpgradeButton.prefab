@@ -237,6 +237,7 @@ GameObject:
   - component: {fileID: 6581940251759096989}
   - component: {fileID: 34574408885690227}
   - component: {fileID: 3615413372031821288}
+  - component: {fileID: 4610262726418588464}
   m_Layer: 0
   m_Name: UI_UpgradeButton
   m_TagString: Untagged
@@ -333,7 +334,26 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UpgradeNodeController
   nodeId: 
   nodeImage: {fileID: 0}
-  treePositionShadowScale: 1
+  clickEffectEnabled: 1
+  treePositionSideScale: 1
+--- !u!114 &4610262726418588464
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5258514903273062414}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 36e11c56d6faa4244918d365769fae9e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UIButtonPressEffect
+  pressTarget: {fileID: 2748092535423658245}
+  pressTravelDistance: 8
+  pressTravelAxis: {x: 0, y: 0, z: -1}
+  repeatOnHold: 1
+  initialRepeatDelay: 0.45
+  repeatInterval: 0.32
 --- !u!1 &6240551579789238782
 GameObject:
   m_ObjectHideFlags: 0

@@ -67,6 +67,6 @@ public sealed class ResourceCartChaser : MonoBehaviour, ISoulCoreCreature
             hasTarget = true;
         }
         resourceTransforms.Dispose();
-        if (hasTarget) transform.position = Vector3.MoveTowards(transform.position, nearestPosition, MovementSpeed * movementMultiplier * Time.deltaTime);
+        if (hasTarget) transform.position = Vector3.MoveTowards(transform.position, nearestPosition, MovementSpeed * GameController.instance.Stats.GetMultiplier(PlayerStat.CreatureEfficiency) * movementMultiplier * Time.deltaTime);
     }
 }

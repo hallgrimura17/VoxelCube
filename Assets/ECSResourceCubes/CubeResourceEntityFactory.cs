@@ -23,6 +23,8 @@ public static class CubeResourceEntityFactory
     private const uint EnvironmentCollisionCategory = 1u << 1;
     private const int SpawnJobBatchSize = 128;
     private const int TierColorCount = 8;
+    private const float ResourceScalePerMerge = 0.01f;
+    private const float ResourceScalePerColorLoop = 0.12f;
     internal const float ResourceScale = 0.5f;
     internal const float ResourceMass = 1f;
     private const float ResourceMassMultiplierPerTier = 2f;
@@ -54,22 +56,26 @@ public static class CubeResourceEntityFactory
         CreateEnvironmentColliders(entityManager);
     }
 
-    internal static void SpawnResources(IReadOnlyList<VoxelModification> modifications, Vector3 spawnOrigin, Vector3 fallbackDirection, Vector3 cubeCenter, float impulseMagnitude, float cubeCenterImpulseMagnitude)
+    internal static void SpawnResources(IReadOnlyList<VoxelModification> modifications, Vector3 spawnOrigin, Vector3 fallbackDirection, Vector3 cubeCenter, float impulseMagnitude, float cubeCenterImpulseMagnitude, float dropMultiplier)
     {
         if (modifications.Count == 0) return;
-        var requests = new NativeArray<CubeResourceSpawnRequest>(modifications.Count, Allocator.TempJob);
-        for (var index = 0; index < modifications.Count; index++)
+        var spawnCount = Mathf.FloorToInt(modifications.Count * dropMultiplier + UnityEngine.Random.value);
+        var requests = new NativeArray<CubeResourceSpawnRequest>(spawnCount, Allocator.TempJob);
+        for (var index = 0; index < spawnCount; index++)
         {
-            var modification = modifications[index];
+            var modification = modifications[index % modifications.Count];
+            var position = modification.Position;
+            var copyIndex = index / modifications.Count;
+            if (copyIndex > 0) position += UnityEngine.Random.insideUnitSphere * (ResourceScale * copyIndex);
             var rotation = UnityEngine.Random.rotation;
-            var initialVelocityDirection = (modification.Position - spawnOrigin).normalized;
+            var initialVelocityDirection = (position - spawnOrigin).normalized;
             if (initialVelocityDirection == Vector3.zero) initialVelocityDirection = fallbackDirection.normalized;
-            var cubeCenterDirection = (modification.Position - cubeCenter).normalized;
+            var cubeCenterDirection = (position - cubeCenter).normalized;
             var initialVelocity = (initialVelocityDirection * impulseMagnitude + cubeCenterDirection * cubeCenterImpulseMagnitude) / ResourceMass;
             initialVelocity.y = Mathf.Max(0f, initialVelocity.y);
             requests[index] = new CubeResourceSpawnRequest
             {
-                Position = ToFloat3(modification.Position),
+                Position = ToFloat3(position),
                 Rotation = new quaternion(rotation.x, rotation.y, rotation.z, rotation.w),
                 InitialVelocity = ToFloat3(initialVelocity)
             };
@@ -93,13 +99,29 @@ public static class CubeResourceEntityFactory
         var entity = entityManager.Instantiate(resourcePrototype);
         var rotation = UnityEngine.Random.rotation;
         var entityRotation = new quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
-        var scale = GetResourceScale(tier, GameController.instance.ResourceCubeMergeSizeMultiplier);
+        var scale = GetResourceScale(tier);
         entityManager.SetComponentData(entity, LocalTransform.FromPositionRotationScale(ToFloat3(modification.Position), entityRotation, scale));
         entityManager.SetComponentData(entity, new CubeResource { Tier = tier });
         entityManager.SetComponentData(entity, new URPMaterialPropertyBaseColor { Value = GetTierColor(tier) });
         entityManager.SetComponentData(entity, CreateResourceMass(tier));
         entityManager.SetComponentData(entity, new PhysicsVelocity { Linear = ToFloat3(launchDirection.normalized * impulseMagnitude / ResourceMass), Angular = float3.zero });
     }
+    internal static void SpawnMergeSurplus(Vector3 position, int tier)
+    {
+        var entityManager = world.EntityManager;
+        var entity = entityManager.Instantiate(resourcePrototype);
+        var direction = UnityEngine.Random.onUnitSphere;
+        var scale = GetResourceScale(tier);
+        var mergedScale = GetResourceScale(tier + 1);
+        var spawnPosition = position + direction * ((scale + mergedScale) * 0.55f);
+        var rotation = UnityEngine.Random.rotation;
+        entityManager.SetComponentData(entity, LocalTransform.FromPositionRotationScale(ToFloat3(spawnPosition), new quaternion(rotation.x, rotation.y, rotation.z, rotation.w), scale));
+        entityManager.SetComponentData(entity, new CubeResource { Tier = tier });
+        entityManager.SetComponentData(entity, new URPMaterialPropertyBaseColor { Value = GetTierColor(tier) });
+        entityManager.SetComponentData(entity, CreateResourceMass(tier));
+        entityManager.SetComponentData(entity, new PhysicsVelocity { Linear = ToFloat3(direction * 1.5f), Angular = float3.zero });
+    }
+
 
     internal static void SetResourceAttraction(Entity targetEntity, Vector3 destination, float range, float pullSpeed)
     {
@@ -118,7 +140,7 @@ public static class CubeResourceEntityFactory
         return new float4(color.r, color.g, color.b, 1f);
     }
 
-    internal static float GetResourceScale(int tier, float tierScaleMultiplier) => ResourceScale * math.pow(tierScaleMultiplier, tier);
+    internal static float GetResourceScale(int tier) => ResourceScale + tier * ResourceScalePerMerge + tier / TierColorCount * ResourceScalePerColorLoop;
 
     internal static PhysicsMass CreateResourceMass(int tier)
     {

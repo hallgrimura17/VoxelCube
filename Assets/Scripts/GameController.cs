@@ -1,35 +1,54 @@
 using Assets.Resources;
 using System.Collections.Generic;
+using UnityEngine.Serialization;
 using Unity.Entities;
 using UnityEngine;
 
+[RequireComponent(typeof(PlayerStatController))]
 public class GameController : MonoBehaviour
 {
-    private const string HighestUnlockedPrestigeSaveKey = "VoxelCube.HighestUnlockedPrestige.v1";
-    private const string SelectedPrestigeSaveKey = "VoxelCube.SelectedPrestige.v1";
+    private const string CompressionLevelSaveKey = "VoxelCube.CompressionLevel.v1";
+    private const string LegacySelectedPrestigeSaveKey = "VoxelCube.SelectedPrestige.v1";
+    private const string LegacyHighestPrestigeSaveKey = "VoxelCube.HighestUnlockedPrestige.v1";
+    public const int MaximumCompressionLevel = 20;
+    public const int DenseVoxelCount = 25576;
+    /// <summary>Returns the triangular-quadratic resource and density multiplier for a compression level.</summary>
+    public static int ResourceValueForCompressionLevel(int compressionLevel) => 1 + compressionLevel * (compressionLevel + 1) / 2;
+
+    /// <summary>Returns twice the baseline full-clear earnings for a compression level, before purchased currency bonuses.</summary>
+    public static double UpgradeBudgetForCompressionLevel(int compressionLevel)
+    {
+        var startingCurrencyMultiplier = instance == null ? 1f : instance.startingCurrencyGainMultiplier;
+        return DenseVoxelCount * ResourceValueForCompressionLevel(compressionLevel) * startingCurrencyMultiplier * 2d;
+    }
     public static GameController instance;
 
 
-    public int currency = 0, Prestige = 0;
-    public int HighestUnlockedPrestige { get; private set; }
-    public int resourceValue => 1 << Prestige;
-    public float CubeHardnessMultiplier => Mathf.Pow(2f, Prestige);
-    public float miningDamageMultiplier = 1f;
-    public float resourceValueMultiplier = 1f;
+    [UnityEngine.Serialization.FormerlySerializedAs("Prestige")] public int CompressionLevel = 0;
+    public double currency = 0d;
+    public int resourceValue => ResourceValueForCompressionLevel(CompressionLevel);
+    public float CubeHardnessMultiplier => ResourceValueForCompressionLevel(CompressionLevel);
+    [SerializeField, FormerlySerializedAs("miningDamageMultiplier")] private float startingMiningDamageMultiplier = 1f;
+    [SerializeField, FormerlySerializedAs("resourceValueMultiplier")] private float startingCurrencyGainMultiplier = 1f;
+    public PlayerStatController Stats { get; private set; }
+    public float miningDamageMultiplier => Stats.GetMultiplier(PlayerStat.MiningDamage);
+    public float resourceValueMultiplier => Stats.GetMultiplier(PlayerStat.CurrencyGain);
     public float resourceSpawnImpulse = 3f;
     public float resourceCubeCenterPushImpulse = 3f;
     public float disconnectedResourcePushMultiplier = 0.25f;
-    [SerializeField, Min(1f)] private float resourceCubeMergeSizeMultiplier = 2f;
     [SerializeField] private Material resourceCubeMaterial;
-    internal float ResourceCubeMergeSizeMultiplier => resourceCubeMergeSizeMultiplier;
 
     public static Vector3 CubeOffset => 8 * Vector3.one;
 
     void Awake()
     {
         instance = this;
-        HighestUnlockedPrestige = Mathf.Max(Prestige, PlayerPrefs.GetInt(HighestUnlockedPrestigeSaveKey, Prestige));
-        Prestige = Mathf.Clamp(PlayerPrefs.GetInt(SelectedPrestigeSaveKey, HighestUnlockedPrestige), 0, HighestUnlockedPrestige);
+        Stats = GetComponent<PlayerStatController>();
+        Stats.SetInitialMultiplier(PlayerStat.MiningDamage, startingMiningDamageMultiplier);
+        Stats.SetInitialMultiplier(PlayerStat.CurrencyGain, startingCurrencyGainMultiplier);
+        var savedCompressionLevel = PlayerPrefs.GetInt(CompressionLevelSaveKey, PlayerPrefs.GetInt(LegacySelectedPrestigeSaveKey, PlayerPrefs.GetInt(LegacyHighestPrestigeSaveKey, CompressionLevel)));
+        CompressionLevel = Mathf.Clamp(savedCompressionLevel, 0, MaximumCompressionLevel);
+        SaveCompressionLevel();
         CubeResourceEntityFactory.Initialize(resourceCubeMaterial);
     }
 
@@ -45,20 +64,27 @@ public class GameController : MonoBehaviour
     public AudioSource DropAudios;
     internal void SpawnResources(IReadOnlyList<VoxelModification> modifications, Vector3 spawnOrigin, Vector3 fallbackDirection)
     {
-        CubeResourceEntityFactory.SpawnResources(modifications, spawnOrigin, fallbackDirection, CubeOffset, resourceSpawnImpulse, resourceCubeCenterPushImpulse);
+        CubeResourceEntityFactory.SpawnResources(modifications, spawnOrigin, fallbackDirection, CubeOffset, resourceSpawnImpulse, resourceCubeCenterPushImpulse, Stats.GetMultiplier(PlayerStat.CubeDrops));
         SoundManager.instance.PlaySoundClip("VoxelDrop", DropAudios);
     }
 
     internal void SpawnDisconnectedResources(IReadOnlyList<VoxelModification> modifications, float impulseMultiplier = 1f)
     {
         var pushMultiplier = disconnectedResourcePushMultiplier * impulseMultiplier;
-        CubeResourceEntityFactory.SpawnResources(modifications, CubeOffset, Vector3.zero, CubeOffset, resourceSpawnImpulse * pushMultiplier, resourceCubeCenterPushImpulse * pushMultiplier);
+        CubeResourceEntityFactory.SpawnResources(modifications, CubeOffset, Vector3.zero, CubeOffset, resourceSpawnImpulse * pushMultiplier, resourceCubeCenterPushImpulse * pushMultiplier, Stats.GetMultiplier(PlayerStat.CubeDrops));
     }
 
     internal void SpawnCollapseResource(VoxelModification modification, Vector3 launchDirection, float impulseMultiplier, int tier)
     {
         var pushMultiplier = disconnectedResourcePushMultiplier * impulseMultiplier;
-        CubeResourceEntityFactory.SpawnCollapseResource(modification, launchDirection, resourceSpawnImpulse * pushMultiplier, tier);
+        var dropMultiplier = Stats.GetMultiplier(PlayerStat.CubeDrops);
+        var dropCount = Mathf.FloorToInt(dropMultiplier + UnityEngine.Random.value);
+        for (var index = 0; index < dropCount; index++)
+        {
+            var drop = modification;
+            if (index > 0) drop.Position += UnityEngine.Random.insideUnitSphere * CubeResourceEntityFactory.ResourceScale * index;
+            CubeResourceEntityFactory.SpawnCollapseResource(drop, launchDirection, resourceSpawnImpulse * pushMultiplier, tier);
+        }
     }
 
     internal void SetResourceAttraction(Entity targetEntity, Vector3 destination, float range, float pullSpeed)
@@ -71,58 +97,41 @@ public class GameController : MonoBehaviour
         CubeResourceEntityFactory.SetResourceAttraction(Entity.Null, Vector3.zero, 0f, 0f);
     }
 
-    /// <summary>Unlocks and enters the next prestige after completing the current highest unlocked level.</summary>
-    public bool TryUnlockNextPrestige()
+    /// <summary>Increases compression after the voxel cube completes its collapse delay and reports whether value increased.</summary>
+    public bool CompressCube()
     {
-        if (Prestige < HighestUnlockedPrestige) return false;
-        Prestige++;
-        HighestUnlockedPrestige = Prestige;
-        PlayerPrefs.SetInt(HighestUnlockedPrestigeSaveKey, HighestUnlockedPrestige);
-        SaveSelectedPrestige();
-        UIController.Instance.RefreshPrestigeControls();
+        if (CompressionLevel >= MaximumCompressionLevel) return false;
+        CompressionLevel++;
+        SaveCompressionLevel();
+        UIController.Instance.RefreshCompressionControls();
         return true;
     }
 
-    /// <summary>Moves to the next prestige already unlocked by the player.</summary>
-    public void RaisePrestige()
+    /// <summary>Decreases compression by one level and restores the voxel cube.</summary>
+    public void DecompressCube()
     {
-        if (Prestige >= HighestUnlockedPrestige) return;
-        Prestige++;
-        SaveSelectedPrestige();
-        UIController.Instance.RefreshPrestigeControls();
+        if (CompressionLevel <= 0 || TerrainChunkManager.instance.IsDecompressing) return;
+        CompressionLevel--;
+        SaveCompressionLevel();
+        TerrainChunkManager.instance.DecompressCube();
+        UIController.Instance.RefreshCompressionControls();
     }
 
-    /// <summary>Moves to the previous unlocked prestige.</summary>
-    public void LowerPrestige()
-    {
-        if (Prestige <= 0) return;
-        Prestige--;
-        SaveSelectedPrestige();
-        UIController.Instance.RefreshPrestigeControls();
-    }
-
-    /// <summary>Restores all loaded terrain chunks from their source data at the selected prestige.</summary>
-    public void ResetCube()
-    {
-        TerrainChunkManager.instance.ResetCube();
-    }
-
-    public void AddCurrency(int amount)
+    public void AddCurrency(double amount)
     {
         currency += amount;
         UpdateCurrencyDisplay();
     }
 
-
-    public bool TrySpendCurrency(int amount)
-    { 
+    public bool TrySpendCurrency(double amount)
+    {
         if (currency < amount) return false;
         currency -= amount;
         UpdateCurrencyDisplay();
         return true;
     }
 
-    public int GetCurrency()
+    public double GetCurrency()
     {
         return currency;
     }
@@ -131,20 +140,30 @@ public class GameController : MonoBehaviour
     {
         switch (effect)
         {
-            case UpgradeEffectType.MiningDamage: miningDamageMultiplier += amount; break;
-            case UpgradeEffectType.ResourceValue: resourceValueMultiplier += amount; break;
+            case UpgradeEffectType.MiningDamage: Stats.AddUpgradeBonus(PlayerStat.MiningDamage, amount); break;
+            case UpgradeEffectType.ResourceValue: Stats.AddUpgradeBonus(PlayerStat.CurrencyGain, amount); break;
+            case UpgradeEffectType.FireRate: Stats.AddUpgradeBonus(PlayerStat.FireRate, amount); break;
+            case UpgradeEffectType.MagnetPullSpeed: Stats.AddUpgradeBonus(PlayerStat.MagnetPullSpeed, amount / MagnetTool.BasePullSpeed); break;
+            case UpgradeEffectType.VaporisingSpeed: Stats.AddUpgradeBonus(PlayerStat.VaporisingSpeed, amount); break;
         }
     }
 
     internal void ResetUpgradeEffects()
     {
-        miningDamageMultiplier = 1f;
-        resourceValueMultiplier = 1f;
+        Stats.ResetUpgradeMultipliers();
     }
 
-    private void SaveSelectedPrestige()
+    /// <summary>Deletes saved compression progress and its legacy keys.</summary>
+    public static void ClearSavedProgress()
     {
-        PlayerPrefs.SetInt(SelectedPrestigeSaveKey, Prestige);
+        PlayerPrefs.DeleteKey(CompressionLevelSaveKey);
+        PlayerPrefs.DeleteKey(LegacySelectedPrestigeSaveKey);
+        PlayerPrefs.DeleteKey(LegacyHighestPrestigeSaveKey);
+    }
+
+    private void SaveCompressionLevel()
+    {
+        PlayerPrefs.SetInt(CompressionLevelSaveKey, CompressionLevel);
         PlayerPrefs.Save();
     }
 

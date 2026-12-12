@@ -17,13 +17,29 @@ MonoBehaviour:
     category: 0
     direction: 0
     prerequisiteNodeIds: []
-    title: STARTER DRILL
-    description: Your starting mining tool.
+    title: VAPORISING BEAM
+    description: Your starting tool. Hold to vaporise resources and mine the cube.
     effectType: 0
     effectAmountPerLevel: 0
     startingLevel: 1
     maxLevel: 1
     levelCosts: 00000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 0
+  - nodeId: blaster_unlock
+    category: 0
+    direction: 0
+    prerequisiteNodeIds:
+    - starter
+    title: BLASTER UNLOCK
+    description: Unlock the Blaster, a focused projectile tool for mining the cube.
+    effectType: 17
+    effectAmountPerLevel: 1
+    startingLevel: 0
+    maxLevel: 1
+    levelCosts: 0a000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 1
   - nodeId: drill_power
     category: 0
     direction: 0
@@ -36,6 +52,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 5
     levelCosts: 020000000300000005000000080000000c000000i
+    requiredCompressionLevels: 0000000000000000020000000300000004000000i
+    useFixedCosts: 0
   - nodeId: rapid_fire
     category: 0
     direction: 0
@@ -48,18 +66,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 5
     levelCosts: 020000000400000006000000090000000d000000i
-  - nodeId: projectile_volley
-    category: 0
-    direction: 0
-    prerequisiteNodeIds:
-    - drill_power
-    title: PROJECTILE VOLLEY
-    description: Add another projectile to each shot.
-    effectType: 1
-    effectAmountPerLevel: 1
-    startingLevel: 0
-    maxLevel: 5
-    levelCosts: 0200000004000000070000000a0000000f000000i
+    requiredCompressionLevels: 0000000000000000020000000300000004000000i
+    useFixedCosts: 0
   - nodeId: cart_drive
     category: 1
     direction: 2
@@ -72,6 +80,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 08000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 0
   - nodeId: resource_bonus
     category: 2
     direction: 3
@@ -84,23 +94,13 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 20
     levelCosts: 03000000040000000500000006000000080000000a0000000c0000000f00000012000000160000001a0000001f000000250000002c000000340000003d00000047000000520000005e0000006c000000i
-  - nodeId: burst_mode
-    category: 0
-    direction: 0
-    prerequisiteNodeIds:
-    - rapid_fire
-    title: BURST MODE
-    description: Add two projectiles to each shot.
-    effectType: 1
-    effectAmountPerLevel: 2
-    startingLevel: 0
-    maxLevel: 1
-    levelCosts: 0a000000i
+    requiredCompressionLevels: 000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f00000010000000110000001200000013000000i
+    useFixedCosts: 0
   - nodeId: power_core
     category: 0
     direction: 0
     prerequisiteNodeIds:
-    - projectile_volley
+    - drill_power
     title: POWER CORE
     description: Further increase mining damage.
     effectType: 0
@@ -108,6 +108,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 5
     levelCosts: 04000000080000000e000000140000001e000000i
+    requiredCompressionLevels: 0200000003000000040000000500000006000000i
+    useFixedCosts: 0
   - nodeId: cart_zoomies
     category: 1
     direction: 1
@@ -120,6 +122,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 06000000i
+    requiredCompressionLevels: 02000000i
+    useFixedCosts: 0
   - nodeId: ufo_beam
     category: 3
     direction: 0
@@ -132,6 +136,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 14000000i
+    requiredCompressionLevels: 07000000i
+    useFixedCosts: 0
   - nodeId: cart_cannon
     category: 1
     direction: 0
@@ -144,18 +150,36 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 0c000000i
+    requiredCompressionLevels: 01000000i
+    useFixedCosts: 0
   - nodeId: magnet_field
     category: 4
     direction: 1
     prerequisiteNodeIds:
     - starter
     title: CURSOR MAGNET
-    description: Unlock the magnet; click a cube to pull it.
+    description: Unlock the Magnet's Select mode. Click a resource cube to grab it.
     effectType: 7
     effectAmountPerLevel: 0
     startingLevel: 0
     maxLevel: 1
     levelCosts: 03000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 0
+  - nodeId: magnet_pull_mode
+    category: 4
+    direction: 1
+    prerequisiteNodeIds:
+    - magnet_field
+    title: MAGNET PULL
+    description: Unlock Pull mode to attract resource cubes toward the cursor.
+    effectType: 13
+    effectAmountPerLevel: 0
+    startingLevel: 0
+    maxLevel: 1
+    levelCosts: 05000000i
+    requiredCompressionLevels: 03000000i
+    useFixedCosts: 0
   - nodeId: magnet_range
     category: 4
     direction: 1
@@ -168,6 +192,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 5
     levelCosts: 0400000006000000090000000d00000012000000i
+    requiredCompressionLevels: 0100000002000000030000000400000005000000i
+    useFixedCosts: 0
   - nodeId: magnet_pull_speed
     category: 4
     direction: 1
@@ -180,6 +206,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 5
     levelCosts: 0400000006000000090000000d00000012000000i
+    requiredCompressionLevels: 0100000002000000030000000400000005000000i
+    useFixedCosts: 0
   - nodeId: damage_placeholder_1
     category: 0
     direction: 0
@@ -192,6 +220,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 04000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 1
   - nodeId: utility_placeholder_1
     category: 4
     direction: 1
@@ -204,6 +234,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 04000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 1
   - nodeId: collection_placeholder_1
     category: 1
     direction: 2
@@ -216,6 +248,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 03000000i
+    requiredCompressionLevels: 00000000i
+    useFixedCosts: 1
   - nodeId: economy_placeholder_1
     category: 2
     direction: 3
@@ -228,6 +262,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 05000000i
+    requiredCompressionLevels: 13000000i
+    useFixedCosts: 1
   - nodeId: damage_placeholder_2
     category: 0
     direction: 0
@@ -241,6 +277,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 0e000000i
+    requiredCompressionLevels: 14000000i
+    useFixedCosts: 1
   - nodeId: utility_placeholder_2
     category: 4
     direction: 1
@@ -254,6 +292,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 07000000i
+    requiredCompressionLevels: 01000000i
+    useFixedCosts: 1
   - nodeId: collection_placeholder_2
     category: 1
     direction: 2
@@ -267,6 +307,8 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 06000000i
+    requiredCompressionLevels: 01000000i
+    useFixedCosts: 1
   - nodeId: economy_placeholder_2
     category: 2
     direction: 3
@@ -279,3 +321,61 @@ MonoBehaviour:
     startingLevel: 0
     maxLevel: 1
     levelCosts: 09000000i
+    requiredCompressionLevels: 14000000i
+    useFixedCosts: 1
+  - nodeId: vacuum_tool
+    category: 4
+    direction: 1
+    prerequisiteNodeIds:
+    - starter
+    title: VACUUM
+    description: Unlock the Vacuum. Hold left mouse while selected to collect eight resource cubes and convert their colors and tiers into timed buffs.
+    effectType: 12
+    effectAmountPerLevel: 0
+    startingLevel: 0
+    maxLevel: 1
+    levelCosts: 0a000000i
+    requiredCompressionLevels: 04000000i
+    useFixedCosts: 0
+  - nodeId: vaporising_radius
+    category: 5
+    direction: 1
+    prerequisiteNodeIds:
+    - starter
+    title: VAPORISING RADIUS
+    description: Increase the area around the beam that vaporises resource cubes by 0.5 units per level.
+    effectType: 14
+    effectAmountPerLevel: 0.5
+    startingLevel: 0
+    maxLevel: 5
+    levelCosts: 050000000a000000140000002800000050000000i
+    requiredCompressionLevels: 0200000003000000040000000500000006000000i
+    useFixedCosts: 0
+  - nodeId: vaporising_speed
+    category: 5
+    direction: 1
+    prerequisiteNodeIds:
+    - starter
+    title: VAPORISING SPEED
+    description: Increase the beam's vaporisation speed by 20% per level.
+    effectType: 15
+    effectAmountPerLevel: 0.2
+    startingLevel: 0
+    maxLevel: 5
+    levelCosts: 050000000a000000140000002800000050000000i
+    requiredCompressionLevels: 0200000003000000040000000500000014000000i
+    useFixedCosts: 0
+  - nodeId: soul_mastery
+    category: 6
+    direction: 1
+    prerequisiteNodeIds:
+    - starter
+    title: SOUL MASTERY
+    description: Unlock the ability to buy soul cores for money. Visible while you have at least 1 mastery point.
+    effectType: 16
+    effectAmountPerLevel: 0
+    startingLevel: 0
+    maxLevel: 1
+    levelCosts: a0860100i
+    requiredCompressionLevels: 02000000i
+    useFixedCosts: 0

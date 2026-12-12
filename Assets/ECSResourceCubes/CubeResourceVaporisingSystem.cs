@@ -37,7 +37,7 @@ public partial class CubeResourceVaporisingSystem : SystemBase
             {
                 Target = target,
                 DeltaTime = SystemAPI.Time.DeltaTime,
-                BaseReward = gameController.resourceValue * gameController.resourceValueMultiplier,
+                BaseReward = gameController.resourceValue * (double)gameController.resourceValueMultiplier,
                 VaporisedResources = vaporisedResources.AsParallelWriter()
             }.ScheduleParallel(Dependency);
         }
@@ -97,7 +97,7 @@ public partial struct CubeResourceVaporisingJob : IJobEntity
 {
     public CubeVaporisingBeamTarget Target;
     public float DeltaTime;
-    public float BaseReward;
+    public double BaseReward;
     public NativeQueue<VaporisedResource>.ParallelWriter VaporisedResources;
 
     public void Execute(Entity entity, in CubeResource resource, in LocalTransform transform, in URPMaterialPropertyBaseColor baseColor, ref CubeResourceVaporisingHeat heat, EnabledRefRW<CubeResourceVaporisingHeatActive> heatActive, ref URPMaterialPropertyEmissionColor emission)
@@ -121,7 +121,7 @@ public partial struct CubeResourceVaporisingJob : IJobEntity
         emission.Value = new float4(baseColor.Value.x, baseColor.Value.y, baseColor.Value.z, 1f) * (heat.Progress * Target.EmissionIntensity);
         emission.Value.w = 1f;
         if (heat.Progress < 1f) return;
-        var reward = (int)math.round(BaseReward * math.pow(2f, resource.Tier));
+        var reward = math.round(BaseReward * math.pow(2d, resource.Tier));
         VaporisedResources.Enqueue(new VaporisedResource { Entity = entity, Reward = reward, Position = transform.Position, Color = baseColor.Value, Size = transform.Scale / CubeResourceEntityFactory.ResourceScale, Tier = resource.Tier });
     }
 
@@ -156,7 +156,7 @@ public partial struct CubeResourceHeatDecayJob : IJobEntity
 public struct VaporisedResource
 {
     public Entity Entity;
-    public int Reward;
+    public double Reward;
     public float3 Position;
     public float4 Color;
     public float Size;

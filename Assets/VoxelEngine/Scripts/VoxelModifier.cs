@@ -19,7 +19,7 @@ public static class VoxelModifier
         var samplingRange = range < 1f ? range + TerrainChunkManager.CubeSize * 0.5f : range;
         ForEachVoxelCheap(worldPosition, samplingRange, (worldPoint, fallOff) =>
         {
-            var distanceAdjustedAmount = (int)(fallOff * amount);
+            var distanceAdjustedAmount = fallOff * amount;
             var result = TerrainChunkManager.instance.MineChunksAtPosition(worldPoint, distanceAdjustedAmount, normal);
             if (emitParticles && result.IsoFlip)
             {
